@@ -152,6 +152,54 @@ class NotebookUpdate(unittest.TestCase):
         return notebook.update(self.target, apply=True, preview_id=data['preview_id'],
                                expected_head=data['reviewed_head'])
 
+    def test_old_notebook_adds_local_config_without_staging_it(self):
+        self.initialize()
+        config = self.target / '.novel'
+        config.unlink(missing_ok=True)
+        ignore = self.target / '.gitignore'
+        original = b'# writer rules\r\ncustom\xff'
+        ignore.write_bytes(original)
+        index = (self.target / '.git/index').read_bytes()
+        preview = notebook.update(self.target)
+        self.assertIn({'path': '.novel', 'action': 'create local'}, preview['data']['changes'])
+        self.assertFalse(config.exists())
+        self.apply(preview)
+        self.assertEqual(config.read_bytes(), b'DEBUGGING=false\n')
+        self.assertEqual(ignore.read_bytes(), original + b'\r\n.novel-notebook/local/\r\n/.novel\r\n')
+        self.assertEqual(self.git('check-ignore', '--', '.novel-notebook/local/debug/events.jsonl'),
+                         b'.novel-notebook/local/debug/events.jsonl\n')
+        self.assertEqual((self.target / '.git/index').read_bytes(), index)
+        self.assertTrue(notebook.update(self.target)['data']['already_current'])
+
+    def test_known_debug_routing_replaces_only_the_shipped_paragraph(self):
+        self.initialize()
+        path = self.target / 'AGENTS.md'
+        original = path.read_bytes()
+        custom = b'## Writer additions\r\nKeep my custom bytes.\r\n'
+        legacy = original.replace(notebook._DEBUG_ROUTING, notebook._OLD_DEBUG_ROOT)
+        path.write_bytes(legacy.replace(b'\n', b'\r\n') + b'\r\n' + custom +
+                         b'[Private preference](./.novel) and [case alias](.NOVEL).\r\n')
+        preview = notebook.update(self.target)
+        (self.target / '.novel').write_bytes(b'DEBUGGING=true\nANOTHER_KEY=private-value\n')
+        self.apply(preview)
+        self.assertIn(custom, path.read_bytes())
+        self.assertNotIn(notebook._OLD_DEBUG_ROOT, path.read_bytes().replace(b'\r\n', b'\n'))
+        self.assertIn(notebook._DEBUG_ROUTING.replace(b'\n', b'\r\n'), path.read_bytes())
+        path.write_bytes(path.read_bytes().replace(b'Check once', b'Check each turn'))
+        with self.assertRaisesRegex(ToolError, 'conflicting debugging'):
+            notebook.update(self.target)
+
+    def test_tracked_private_config_blocks_apply_before_resource_writes(self):
+        self.initialize()
+        ignore = self.target / '.gitignore'
+        original = b'# writer rule\n'
+        ignore.write_bytes(original)
+        preview = notebook.update(self.target)
+        self.git('add', '--force', '.novel')
+        with self.assertRaisesRegex(ToolError, 'tracked in Git'):
+            self.apply(preview)
+        self.assertEqual(ignore.read_bytes(), original)
+
     def test_upgrade_existing_notebooks_in_both_languages_preserves_history_and_staging(self):
         for language in ('en', 'is'):
             with self.subTest(language=language):
@@ -243,7 +291,7 @@ class NotebookUpdate(unittest.TestCase):
         section = re.search(r'^## Character development\n.*', supplied, re.S | re.M).group().encode()
         side = re.search(r'<!-- novel-creator:side-character:start -->.*?<!-- novel-creator:side-character:end -->',
                          supplied, re.S).group().encode()
-        (self.target / 'AGENTS.md').write_bytes(b'# Custom writer directions\n\nKeep this.\n' + notebook._ROUTING + b'\n' + side + b'\n\n' + section)
+        (self.target / 'AGENTS.md').write_bytes(b'# Custom writer directions\n\nKeep this.\n' + notebook._ROUTING + b'\n' + notebook._DEBUG_ROUTING + b'\n\n' + side + b'\n\n' + section)
         (self.target / 'notebook/accepted.md').write_bytes(b'Accepted story facts.\n')
         (self.target / 'manuscript').mkdir()
         (self.target / 'manuscript/scene.md').write_bytes(b'Writer manuscript prose.\n')

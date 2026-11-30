@@ -38,6 +38,7 @@ class NotebookPackageTest(unittest.TestCase):
             sdist = next(artifacts.glob('*.tar.gz'))
             added = {
                 'src/novel_creator/debug.py': 'novel_creator/debug.py',
+                'src/novel_creator/project_config.py': 'novel_creator/project_config.py',
                 'workflows/debugging.md': 'novel_creator/workflows/debugging.md',
                 'workflows/brainstorm.md': 'novel_creator/workflows/brainstorm.md',
                 'workflows/resume.md': 'novel_creator/workflows/resume.md',
@@ -93,6 +94,11 @@ class NotebookPackageTest(unittest.TestCase):
                     self.verify_session_guidance(python, console, area, env)
                     legacy = area / 'New legacy'
                     initialize_legacy_fixture(python, legacy, 'en', area, env)
+                    self.assertEqual((legacy / '.novel').read_bytes(), b'DEBUGGING=false\n')
+                    self.assertEqual(run(['git', '-C', legacy, 'ls-files', '--', '.novel'], cwd=area, env=env), '')
+                    legacy_preference = json.loads(run([python, '-I', legacy / '.novel-creator/run.py',
+                        'debug', 'preference', '--novel', legacy, '--json'], cwd=area, env=env))
+                    self.assertEqual(legacy_preference, {'ok': True, 'data': {'enabled': False}})
                     legacy_skill = legacy / '.agents/skills/novel-retro/SKILL.md'
                     self.assertTrue(legacy_skill.is_file())
                     self.assertTrue((legacy / '.novel-creator/workflows/retrospective.md').is_file())
@@ -168,6 +174,7 @@ class NotebookPackageTest(unittest.TestCase):
                     archive.read('novel_creator/notebook_resources/workflows/' + name + '.md'))
         (root / '.novel-notebook/workflows/retrospective.md').unlink()
         (root / '.agents/skills/novel-retro/SKILL.md').unlink()
+        (root / '.novel').unlink()
         instruction = root / 'AGENTS.md'
         instruction.write_text(instruction.read_text(encoding='utf-8').replace(ROUTING, OLD_ROOT), encoding='utf-8')
         story = (root / 'notebook/project.md').read_bytes()
@@ -177,7 +184,9 @@ class NotebookPackageTest(unittest.TestCase):
             self.assertTrue(value['ok'], value)
             return value['data']
         preview = invoke()
+        self.assertIn('.novel', preview['changes'])
         self.assertTrue(invoke('--apply', '--preview', preview['preview_id'], '--expected-head', preview['reviewed_head'])['applied'])
+        self.assertEqual((root / '.novel').read_bytes(), b'DEBUGGING=false\n')
         self.assertTrue(invoke()['already_current'])
         self.assertEqual((root / 'notebook/project.md').read_bytes(), story)
         self.assertEqual((root / '.git/index').read_bytes(), index)
@@ -210,6 +219,12 @@ class NotebookPackageTest(unittest.TestCase):
         before = run(['git', '-C', root, 'status', '--porcelain'], cwd=area, env=env)
         debug('setup')
         self.assertEqual(run(['git', '-C', root, 'status', '--porcelain'], cwd=area, env=env), before)
+        config = root / '.novel'
+        self.assertEqual(config.read_bytes(), b'DEBUGGING=false\n')
+        self.assertEqual(debug('preference'), {'enabled': False})
+        secret = b'private-synthetic-package-test-sentinel'
+        config.write_bytes(b'DEBUGGING=true\nSAMPLE_TOKEN=' + secret + b'\n')
+        self.assertEqual(debug('preference'), {'enabled': True})
         session = debug('start')['debug_session']
         payload = area / 'debug-input.json'
         content = '  Þóra\r\n\nPublic observation.  '
@@ -222,6 +237,7 @@ class NotebookPackageTest(unittest.TestCase):
         debug('export', '--debug-session', session, '--output', output)
         with zipfile.ZipFile(output) as report:
             self.assertIn('report.md', report.namelist())
+            self.assertTrue(all(secret not in report.read(name) for name in report.namelist()))
             events = [json.loads(line) for line in report.read('events.jsonl').decode('utf-8').splitlines()]
             self.assertTrue(any(event['operation'] == 'context.read' for event in events))
             self.assertTrue(any(json.loads(report.read(name)) == content

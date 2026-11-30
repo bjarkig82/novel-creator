@@ -141,6 +141,30 @@ class IssueSetup(unittest.TestCase):
                 skill.unlink()
         return root
 
+    def test_setup_adds_local_config_and_preserves_private_edits(self):
+        root = self.parent / 'private'
+        initialize(root, host='both', skill_source='plugin')
+        config = root / '.novel'
+        config.unlink(missing_ok=True)
+        ignore = root / '.gitignore'
+        ignore.write_bytes(b'.novel-notebook/local/\n!/.novel\n')
+        preview = self.call(root)
+        self.assertIn('.novel', preview['changes'])
+        self.assertFalse(config.exists())
+        self.call(root, preview)
+        self.assertEqual(config.read_bytes(), b'DEBUGGING=false\n')
+        self.assertEqual(ignore.read_bytes(), b'.novel-notebook/local/\n!/.novel\n/.novel\n')
+        secret = b'ANOTHER_KEY=private-value\nDEBUGGING=true\n'
+        config.write_bytes(secret)
+        with (root / 'CLAUDE.md').open('ab') as stream:
+            stream.write(b'\n[Private preference](./.novel) and [case alias](.NOVEL).\n')
+        after = self.call(root)
+        config.write_bytes(secret + b'# writer edit\n')
+        self.assertNotIn('private-value', repr(after))
+        self.assertEqual(self.call(root)['preview_id'], after['preview_id'])
+        self.call(root, after)
+        self.assertEqual(config.read_bytes(), secret + b'# writer edit\n')
+
     def test_previous_resources_all_host_source_language_combinations(self):
         for host in ('codex', 'claude', 'both'):
             for source in ('project', 'plugin'):

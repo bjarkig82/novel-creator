@@ -222,7 +222,7 @@ class DebugRecorder(unittest.TestCase):
     def test_file_references_reject_private_redirected_and_special_paths(self):
         identifier = self.start()
         unsafe = ['../outside.md', '/etc/passwd', 'notebook/../secret.txt', 'notebook\\topic.md',
-                  '.git/config', 'notebook/.env', 'notebook/.private/topic.md',
+                  '.git/config', '.novel', 'notebook/.env', 'notebook/.private/topic.md',
                   'notebook/credentials.json', 'notebook/api-token.txt', 'C:/secrets.txt',
                   'notebook/topic.md:private.md', 'notebook/private /topic.md', 'notebook/private./topic.md']
         outside = self.root / 'outside.md'
@@ -234,6 +234,30 @@ class DebugRecorder(unittest.TestCase):
             with self.subTest(path=name), self.assertRaises(ToolError):
                 debug.record(self.root, identifier, {'operation': 'read', 'files': [{'path': name}]})
         self.assertEqual(len(self.events(identifier)), 1)
+
+    def test_config_cannot_be_snapshotted_through_a_story_hard_link(self):
+        identifier = self.start()
+        config = self.root / '.novel'
+        config.write_bytes(b'SAMPLE_TOKEN=synthetic-private-snapshot-value\n')
+        os.link(config, self.root / 'notebook/settings.md')
+        with self.assertRaises(ToolError):
+            debug.record(self.root, identifier, {'operation': 'read',
+                         'files': [{'path': 'notebook/settings.md'}]})
+        self.assertEqual(len(self.events(identifier)), 1)
+
+    def test_export_rejects_a_private_config_hard_link_as_a_session_log(self):
+        identifier = self.start()
+        config = self.root / '.novel'
+        contents = b'SAMPLE_TOKEN=synthetic-private-export-value\n'
+        config.write_bytes(contents)
+        log = self.directory(identifier) / 'events.jsonl'
+        log.unlink()
+        os.link(config, log)
+        output = self.root / 'private-export.zip'
+        with self.assertRaises(ToolError):
+            debug.export(self.root, identifier, output)
+        self.assertFalse(output.exists())
+        self.assertEqual(config.read_bytes(), contents)
 
     def test_malformed_inputs_have_controlled_errors(self):
         identifier = self.start()

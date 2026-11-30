@@ -31,6 +31,51 @@ def apply_review(book, preview, **kwargs):
 
 
 class ApplyTests(unittest.TestCase):
+    def test_config_is_provisioned_locally_on_reviewed_apply(self):
+        with reviewed() as (book, preview, _):
+            config = book.root / '.novel'
+            self.assertFalse(config.exists())
+            self.assertIn({'path': '.novel', 'action': 'add'}, preview['changes'])
+            staged = git(book.root, 'ls-files', '--stage', '--', 'notes.txt')
+
+            self.assertTrue(apply_review(book, preview)['data']['ready'])
+
+            self.assertEqual(config.read_bytes(), b'DEBUGGING=false\n')
+            self.assertEqual(git(book.root, 'check-ignore', '--', '.novel'), '.novel')
+            self.assertEqual(git(book.root, 'ls-files', '--', '.novel'), '')
+            self.assertEqual(git(book.root, 'ls-tree', 'HEAD', '--', '.novel'), '')
+            self.assertEqual(git(book.root, 'ls-files', '--stage', '--', 'notes.txt'), staged)
+
+    def test_config_contents_are_preserved_and_absent_from_update_evidence(self):
+        from novel_creator import update_release
+        with reviewed() as (book, _, transport):
+            config = book.root / '.novel'
+            secret = b'synthetic-private-update-test-sentinel'
+            existing = b'DEBUGGING=true\nSAMPLE_TOKEN=' + secret + b'\n'
+            config.write_bytes(existing)
+            preview = update.preview(book.root, transport=transport)['data']
+            self.assertNotIn(secret.decode(), json.dumps(preview))
+            cached = update_release.cache_home() / 'previews' / (preview['preview_id'] + '.json')
+            self.assertNotIn(secret, cached.read_bytes())
+
+            existing += b'# Local edit after preview\n'
+            config.write_bytes(existing)
+            self.assertTrue(apply_review(book, preview)['data']['ready'])
+
+            self.assertEqual(config.read_bytes(), existing)
+            self.assertEqual(git(book.root, 'check-ignore', '--', '.novel'), '.novel')
+            self.assertEqual(git(book.root, 'ls-files', '--', '.novel'), '')
+            journal = maintenance.operation_path(book.root, preview['preview_id'])
+            self.assertNotIn(secret, journal.read_bytes())
+
+    def test_config_appearing_after_preview_requires_fresh_review(self):
+        with reviewed() as (book, preview, _):
+            (book.root / '.novel').write_bytes(b'DEBUGGING=true\n')
+            with self.assertRaises(ToolError):
+                apply_review(book, preview)
+            self.assertEqual(storage.head(book.root), preview['reviewed_head'])
+            self.assertFalse(maintenance.operation_path(book.root, preview['preview_id']).exists())
+
     def test_cached_preview_field_tampering_is_refused_before_runtime_or_book_mutation(self):
         from novel_creator import update_release
         with reviewed() as (book, preview, _):
@@ -187,7 +232,8 @@ class ApplyTests(unittest.TestCase):
                 preview = update.preview(book.root, transport=transport_for('0.2.0'))['data']
                 self.assertTrue(apply_review(book, preview)['data']['ready'])
             self.assertEqual((book.root / 'AGENTS.md').read_bytes(), instructions)
-            self.assertEqual((book.root / '.gitignore').read_bytes(), b'# custom\n.novel-creator/local/\n__pycache__/\n*.pyc\n')
+            self.assertEqual((book.root / '.gitignore').read_bytes(),
+                             b'# custom\n.novel-creator/local/\n__pycache__/\n*.pyc\n/.novel\n')
 
     def test_removed_resource_is_deleted_from_worktree_and_index_without_touching_writer_work(self):
         with historical_book('0.2.0') as book, tempfile.TemporaryDirectory() as cache:

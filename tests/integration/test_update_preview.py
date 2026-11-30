@@ -17,6 +17,48 @@ def transport_for(version):
 
 
 class PreviewTests(unittest.TestCase):
+    def test_existing_ignore_rule_requires_matching_head_and_index(self):
+        with historical_book('0.2.0') as book, tempfile.TemporaryDirectory() as cache:
+            path = book.root / '.gitignore'
+            working = path.read_bytes() + b'\n/.novel\n'
+            path.write_bytes(working)
+            with patch('novel_creator.update_release.cache_home', return_value=Path(cache)):
+                def refuse():
+                    with self.assertRaises(ToolError) as caught:
+                        update.preview(book.root, transport=transport_for('0.2.0'))
+                    self.assertEqual(caught.exception.affected_refs, ['.gitignore'])
+                    self.assertEqual(path.read_bytes(), working)
+                    self.assertFalse((book.root / '.novel').exists())
+
+                refuse()
+                git(book.root, 'add', '.gitignore')
+                git(book.root, 'commit', '-m', 'Writer ignores local configuration')
+                path.write_bytes(working + b'!/.novel\n')
+                git(book.root, 'add', '.gitignore')
+                path.write_bytes(working)
+                refuse()
+
+    def test_historical_current_release_skips_unrelated_config_directory_and_symlink(self):
+        with historical_book('0.2.0') as book, tempfile.TemporaryDirectory() as directory:
+            transport = release_listing({'0.2.0': artifact('0.2.0')[0].read_bytes()})
+            config = book.root / '.novel'
+            config.mkdir()
+            child = config / 'preserve.txt'
+            child.write_text('writer-owned')
+            self.assertEqual(update.preview(book.root, transport=transport)['data']['state'], 'already_current')
+            child.unlink()
+            config.rmdir()
+            try:
+                config.symlink_to(Path(directory), target_is_directory=True)
+            except OSError:
+                self.skipTest('Directory symlinks are unavailable')
+            self.assertEqual(update.preview(book.root, transport=transport)['data']['state'], 'already_current')
+            self.assertTrue(config.is_symlink())
+            with patch('novel_creator.update_release.cache_home', return_value=Path(directory) / 'cache'):
+                with self.assertRaises(ToolError) as caught:
+                    update.preview(book.root, transport=transport_for('0.2.0'))
+                self.assertEqual(caught.exception.affected_refs, ['.novel'])
+
     def test_unsupported_git_is_refused_before_release_lookup(self):
         from tests.update_release_helpers import FakeReleaseTransport
         with historical_book('0.2.0') as book:

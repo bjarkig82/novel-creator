@@ -102,6 +102,13 @@ To list the notebook sessions in a mixed-format book, use `debug status --novel
 PATH --format novel-notebook --json`. The list defaults to legacy when both
 formats are present.
 
+The development version supports `DEBUGGING=true` in the project's Git-ignored
+`.novel` file. The agent checks it when writing starts and starts a fresh local
+capture each session. Explicit stop pauses automatic capture until the next
+session. The optional preference check uses the Novel Creator CLI. Notebook
+writing continues with native tools if that runtime is unavailable.
+[Configure new and existing projects](upgrading-projects.md#project-local-config-and-automatic-debugging).
+
 **0.10.3 improvements:** `debug record --help` explains reserved
 operation names, supported story paths
 and snapshot phases. Both workflows include an executable UTF-8 JSON helper
@@ -120,11 +127,11 @@ file snapshots before/after edits, role/handoff observations, saves, failures an
 measured package-operation durations. Agent observations are labeled separately
 from package measurements. Unknown host/model data and unobserved timing remain
 unknown; gaps do not identify voice latency or its cause. Debugging adds overhead
-and is not a complete host trace. Ordinary notebook writing requires no recorder
-or Python runtime when debugging is off.
+and is not a complete host trace. Ordinary notebook writing uses native tools
+with or without a recorder.
 
-Sessions have independent IDs, require explicit activation and never automatically
-attach to another chat. Interrupted logs remain available for partial export.
+Sessions have independent IDs. A manual start or the configured preference
+creates a new session. Interrupted logs remain available for partial export.
 The ZIP contains `report.md`, metadata, `events.jsonl` and content attachments.
 The saved `session.json` environment describes session start (`started_at`),
 including the package version then. The report labels this startup snapshot;

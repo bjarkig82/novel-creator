@@ -7,7 +7,7 @@ import tempfile
 import sys
 import uuid
 
-from . import maintenance, records, storage, update_release as release
+from . import maintenance, project_config, records, storage, update_release as release
 from .cli import ToolError
 
 
@@ -22,6 +22,7 @@ MAINTENANCE_LAUNCHER = (
     "print(json.dumps({'ok':False,'error':{'code':6,'message':'Update pending; use external-controller recovery'}}))\n"
     'raise SystemExit(6)\n').encode()
 LAUNCHER = '.novel-creator/run.py'
+CONFIG_MODULE = '.novel-creator/src/novel_creator/project_config.py'
 
 
 def _read_manifest(root):
@@ -60,9 +61,22 @@ def _file_identity(path):
         return None
 
 
-def fingerprint(novel):
+def _config_stat(root):
+    """Inspect only the root entry until the selected release establishes its role."""
+    try:
+        info = (root / project_config.PROJECT_CONFIG_NAME).lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+        # Another visible file could expose the same bytes during fingerprinting.
+        project_config.validate_project_config(root)
+    return info
+
+
+def fingerprint(novel, *, include_config_presence=False):
     """Hash semantic staging, visible work and ignored operational evidence."""
     root = storage.root_path(novel)
+    config_info = _config_stat(root)
     branch, head = storage._branch_head(root)
     names = set(storage.git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z').decode('utf-8').split('\0')) - {''}
     local = storage.safe_path(root, '.novel-creator/local/evidence').parent
@@ -75,6 +89,15 @@ def fingerprint(novel):
     values = {}
     for name in sorted(names):
         # Check every parent, including arbitrary writer-owned paths, without following links.
+        component = name.partition('/')[0]
+        if component == project_config.PROJECT_CONFIG_NAME:
+            continue
+        if config_info and component.casefold() == project_config.PROJECT_CONFIG_NAME:
+            try:
+                if os.path.samestat(config_info, (root / component).lstat()):
+                    continue
+            except FileNotFoundError:
+                pass
         relative = release._relative(name)
         path = root
         for part in relative.parts:
@@ -84,11 +107,16 @@ def fingerprint(novel):
                     raise ToolError(3, 'Preview does not follow redirected worktree paths')
             except FileNotFoundError:
                 break
-        values[name] = _file_identity(root / name)
+        values[name] = _file_identity(path)
     retro = maintenance.retro_snapshot(root)
-    return release.digest(release.canonical({'branch': branch, 'head': head, 'files': values,
+    digest = release.digest(release.canonical({'branch': branch, 'head': head, 'files': values,
         'index': base64.b64encode(storage.git(root, 'ls-files', '--stage', '-z')).decode(),
         'machine_grant': retro['machine_grant'], 'machine_grant_digest': retro['machine_grant_digest']}))
+    return _config_fingerprint(digest, config_info is not None) if include_config_presence else digest
+
+
+def _config_fingerprint(digest, exists):
+    return release.digest(release.canonical([digest, exists]))
 
 
 def _external_cache(root):
@@ -118,6 +146,9 @@ def _source_bundle(manifest, metadata, transport, runtime):
 
 
 def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared, identifier):
+    supports_config = CONFIG_MODULE in prepared['files']
+    if supports_config:
+        project_config.validate_project_config(root)
     head = storage.head(root)
     committed = storage.committed_entries(root, head)
     if storage.git(root, 'show', head + ':' + MANIFEST) != raw_manifest:
@@ -162,6 +193,10 @@ def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared,
             missing = [line.encode() for line in RULES[path] if line.encode() not in (old or b'').splitlines()]
             if missing:
                 target[path] = (old or b'') + (b'\n' if old and not old.endswith(b'\n') else b'') + b'\n'.join(missing) + b'\n'
+            if path == '.gitignore' and supports_config:
+                shared_metadata[path]['required_lines'] = [*RULES[path], '/.novel']
+                ignored = project_config.append_project_config_ignore(target.get(path, old or b''))
+                target[path] = ignored
     target_manifest = dict(manifest, installation_format=2, bundle_version=prepared['version'],
         managed_paths=sorted(prepared['files']), checksums=prepared['checksums'],
         ownership={'exclusive': {path: {'sha256': prepared['checksums'][path], 'mode': prepared['modes'][path]}
@@ -177,7 +212,8 @@ def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared,
         new = target.get(path)
         if path not in exclusive and path not in SHARED and path != MANIFEST and old is not None:
             raise ToolError(3, 'Target resource collides with existing content', affected_refs=[path])
-        if old == new:
+        # A supporting target relies on .gitignore even when no replacement is needed.
+        if old == new and not (supports_config and path == '.gitignore'):
             continue
         if path in SHARED:
             entry = committed.get(path)
@@ -193,6 +229,8 @@ def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared,
                 raise ToolError(3, 'Affected installed/shared path has staged changes', affected_refs=[path])
         elif storage.index_entries(root, [path]):
             raise ToolError(3, 'Target resource collides with staged content', affected_refs=[path])
+        if old == new:
+            continue
         changes.append({'path': path, 'action': 'add' if old is None else 'remove' if new is None else 'replace',
                         'before': base64.b64encode(old).decode() if old is not None else None,
                         'after': base64.b64encode(new).decode() if new is not None else None,
@@ -204,6 +242,7 @@ def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared,
 def preview(novel, *, version=None, python=None, transport=None):
     root = storage.root_path(novel)
     _require_external_controller(root)
+    config_exists = _config_stat(root) is not None
     maintenance.ensure_ready(root)
     manifest, raw = _read_manifest(root)
     from .install import _preflight
@@ -241,6 +280,13 @@ def preview(novel, *, version=None, python=None, transport=None):
     release.probe_prepared(prepared, {'history': history, 'retro_documents': retro['documents']})
     if fingerprint(root) != initial or release.runtime_info(runtime['python'])['fingerprint'] != runtime['fingerprint']:
         raise ToolError(3, 'Book or configured runtime changed during preview; check again')
+    public_changes = [{'path': item['path'], 'action': item['action']} for item in changes]
+    if CONFIG_MODULE in prepared['files']:
+        if project_config.validate_project_config(root) != config_exists:
+            raise ToolError(3, 'Project configuration path changed during preview; check again')
+        if not config_exists:
+            public_changes.append({'path': project_config.PROJECT_CONFIG_NAME, 'action': 'add'})
+        initial = _config_fingerprint(initial, config_exists)
     document = release.validate_document('preview', {'kind': 'preview', 'document_version': 1,
         'preview_id': identifier, 'novel_id': manifest['novel_id'], 'novel_root': str(root),
         'branch': branch, 'source_head': head, 'source_manifest_digest': release.digest(raw),
@@ -255,7 +301,7 @@ def preview(novel, *, version=None, python=None, transport=None):
         'source_artifact': source_artifact, 'preview_digest': release.digest(release.canonical(document))})
     storage.atomic_json(cache / 'previews' / (identifier + '.json'), document)
     return _result(root, manifest, state='preview', target=selected['version'], identifier=identifier,
-                   changes=[{'path': item['path'], 'action': item['action']} for item in changes],
+                   changes=public_changes,
                    artifact_sha256=selected['sha256'], bundle_digest=prepared['bundle_digest'],
                    reviewed_head=head, runtime_python=runtime['python'],
                    controller_python=str(Path(sys.executable).absolute()),
@@ -347,6 +393,7 @@ def _operation_file(root, identifier, name):
 
 
 def _operational_digest(root):
+    _config_stat(root)
     base = storage.safe_path(root, '.novel-creator/local/evidence').parent
     values = {}
     for path in sorted(base.rglob('*')):
@@ -530,11 +577,14 @@ def _ready_to_release(root, value, prepared, baseline, desired):
     _check_untouched_resources(root, value, prepared, allow_launcher=False)
     _check_story(root, value['candidate'])
     _runtime_unchanged(document)
+    return CONFIG_MODULE in prepared['files'] and project_config.ensure_project_config(root)
 
 
 def _finish(root, value, prepared, *, fault):
     from .install import _preflight
     _preflight(root, require_identity=False)
+    if CONFIG_MODULE in prepared['files']:
+        project_config.validate_project_config(root)
     document = value['preview']
     identifier = value['operation_id']
     paths = [change['path'] for change in document['changes']]
@@ -606,7 +656,8 @@ def _finish(root, value, prepared, *, fault):
     fault('after_verification')
     _replace(root, LAUNCHER, prepared['files'][LAUNCHER], prepared['modes'][LAUNCHER])
     fault('after_final_launcher')
-    _ready_to_release(root, value, prepared, baseline, desired)
+    if _ready_to_release(root, value, prepared, baseline, desired):
+        fault('after_replace:' + project_config.PROJECT_CONFIG_NAME)
     value['state'] = 'complete'
     _journal(root, value)
     fault('after_completion')
@@ -804,6 +855,7 @@ def apply(novel, *, preview_id, version, expected_head, confirm_quiescent=False,
     """Internal transaction; public CLI exposure awaits interruption qualification."""
     root = storage.root_path(novel)
     _require_external_controller(root)
+    _config_stat(root)
     identifier = _identifier(preview_id)
     fault = fault or (lambda point: None)
     journal = maintenance.operation_path(root, identifier)
@@ -826,7 +878,8 @@ def apply(novel, *, preview_id, version, expected_head, confirm_quiescent=False,
         raise ToolError(3, 'Reviewed update must select a newer stable target')
     if document['source_manifest'].get('installation_format', 1) == 1 and not confirm_quiescent:
         raise ToolError(6, 'Close all other legacy book clients through apply/recovery, then explicitly confirm quiescence (FUP-001)')
-    if fingerprint(root) != document['fingerprint']:
+    supports_config = CONFIG_MODULE in document['target_manifest']['managed_paths']
+    if fingerprint(root, include_config_presence=supports_config) != document['fingerprint']:
         raise ToolError(3, 'Book changed since preview; request a fresh preview')
     if release.runtime_info(document['runtime_python'])['fingerprint'] != document['runtime_fingerprint']:
         raise ToolError(3, 'Configured runtime changed since preview')
@@ -851,7 +904,7 @@ def apply(novel, *, preview_id, version, expected_head, confirm_quiescent=False,
     paths = [item['path'] for item in changes]
     with maintenance.access_guard(root, exclusive=True):
         maintenance.ensure_ready(root)
-        if fingerprint(root) != document['fingerprint']:
+        if fingerprint(root, include_config_presence=supports_config) != document['fingerprint']:
             raise ToolError(3, 'Book changed while preparing application')
         with tempfile.TemporaryDirectory(dir=_external_cache(root)) as folder:
             candidate = _candidate(root, document, Path(folder))

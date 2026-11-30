@@ -1,32 +1,45 @@
 # Optional session debugging
 
-Debugging is off by default. An explicit request such as “start this session
-with debugging” authorizes local capture of this session's working set, including
+Debugging is off by default. A true project debugging preference or an explicit
+request to start authorizes local capture of this session's working set, including
 available public messages and story content used or changed. It does not authorize
-an upload, a whole-book snapshot, or changes to story authority. Ordinary writing
-continues with native file/Git tools and needs no Python when debugging is off.
+uploads, whole-book snapshots or changes to story authority.
+
+## Check at the start of a writing session
+
+Before creative work in an ordinary writing session, check the project preference
+once. Skip the check and automatic start for read-only help, analysis and
+maintenance-only passes. Use the installed Novel Creator command in its configured
+environment. When a plugin installed an isolated runtime, use the bootstrap's
+verified `runtime_python` followed by `-m novel_creator` in place of
+`novel-creator`. Verify the available runtime in later chats.
+
+```text
+novel-creator debug preference --novel PATH --json
+```
+
+Use only the boolean `data.enabled`. Never read `.novel` directly into agent
+context or include its contents in logs, reports or attachments. If the preference
+check or start fails, or the CLI is unavailable, disclose the gap and continue
+using native file and Git tools.
 
 ## Start and retain the session identity
 
-Use the installed Novel Creator command in its configured Python environment.
-When a plugin installed an isolated runtime, use the bootstrap's verified
-`runtime_python` followed by `-m novel_creator` in place of `novel-creator`
-in these commands. In a later chat, verify an available compatible runtime
-before using it; do not assume its location or silently install globally:
+When the check returns true, or the writer explicitly requests a manual start,
+run the existing command before capture:
 
 ```text
 novel-creator debug start --novel PATH --json
 ```
 
-Keep the returned `data.debug_session` only for the explicitly enabled writing
-session. Never invent an ID or select a session merely because it is the newest.
-Opening another chat or returning after an interrupted session requires a fresh
-explicit opt-in; old logs remain available for inspection and export. Do not store
-an automatically active flag in notes, instructions or global configuration.
-After compaction within an ongoing session, retain its explicit opt-in and ID
-from conversation context; if either is unavailable, leave capture off and report
-the gap. If the CLI/environment is unavailable, disclose the failure rather than
-claiming debugging started or installing globally.
+Keep the returned `data.debug_session` UUID for this writing session only.
+Each fresh writing session gets its own check and, if enabled, a new UUID.
+Never invent an ID or use a newest-session fallback. On explicit stop or
+stop/export, if the stop succeeds, keep capture off for the rest of this writing
+session unless the writer explicitly restarts it. An explicit instruction to keep
+debugging off overrides automatic start. During compaction, carry forward the
+known preference-check state, capture state and UUID or stop decision. If that
+state is lost, leave capture off and disclose the gap.
 
 For a notebook created before debugging support, an explicit debugging request
 also permits the focused setup command:
@@ -187,7 +200,7 @@ gap. File references are limited to story working directories. Content capture
 does not make arbitrary pasted secrets safe; keep such material out of payloads.
 Logs and ZIPs contain private writing and remain local and Git-ignored.
 
-Pass a debug session ID to a delegate only for this explicitly enabled session
+Pass a debug session ID to a delegate only for this enabled writing session
 and scoped task. Prefer returning observations to the coordinator for recording;
 explicitly authorized direct recording is also possible. Debugging does not
 expand editing ownership or permit a delegate to commit. Report logging failures

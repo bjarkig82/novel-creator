@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from novel_creator import storage, validation
+from novel_creator.cli import ToolError
 from novel_creator.install import initialize
 from tests.helpers import git
 
@@ -38,3 +39,34 @@ class SimpleInitialization(unittest.TestCase):
         manifest = json.loads((self.root / '.novel-creator/manifest.json').read_text())
         from novel_creator import __version__
         self.assertEqual(manifest['bundle_version'], __version__)
+
+    def test_creates_an_ignored_config_outside_setup_state_and_commit(self):
+        initialize(self.root, '{}', request=self.request)
+        self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assertEqual(git(self.root, 'check-ignore', '--', '.novel'), '.novel')
+        self.assertEqual(git(self.root, 'ls-files', '--', '.novel'), '')
+        self.assertNotIn('.novel', json.loads((self.root / '.novel-creator/local/setup/state.json').read_bytes())['files'])
+
+    def test_preserves_preexisting_config_and_writer_ignore_rules(self):
+        config = self.root / '.novel'
+        existing = b'DEBUGGING=true\nSAMPLE_TOKEN=synthetic-private-init-value\n'
+        config.write_bytes(existing)
+        ignore = self.root / '.gitignore'
+        writer_rules = b'# writer rules\n/.novel\n!/.novel\n'
+        ignore.write_bytes(writer_rules)
+
+        initialize(self.root, '{}', request=self.request)
+
+        self.assertEqual(config.read_bytes(), existing)
+        self.assertTrue(ignore.read_bytes().startswith(writer_rules))
+        self.assertEqual(git(self.root, 'check-ignore', '--', '.novel'), '.novel')
+
+    def test_staged_config_blocks_initialization_before_any_setup(self):
+        (self.root / '.novel').write_bytes(b'DEBUGGING=true\n')
+        git(self.root, 'add', '--force', '.novel')
+        staged = git(self.root, 'ls-files', '--stage')
+        with self.assertRaises(ToolError):
+            initialize(self.root, '{}', request=self.request)
+        self.assertEqual(git(self.root, 'ls-files', '--stage'), staged)
+        self.assertFalse((self.root / '.gitignore').exists())
+        self.assertFalse((self.root / '.novel-creator').exists())

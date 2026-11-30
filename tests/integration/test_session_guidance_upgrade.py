@@ -158,15 +158,17 @@ class SessionGuidanceUpgrade(unittest.TestCase):
         public_root = checks.ROOT / 'tests/fixtures/session-guidance-0.10.0/root-AGENTS.md'
         (root / 'AGENTS.md').write_bytes(public_root.read_bytes().replace(
             b'## Character development\n', b'Custom writer direction.\n\n## Character development\n'))
-        # Existing focused updater does not refresh conversation/debugging/roles.
+        # Project-config setup refreshes the shipped conversation and debugging guides.
         before = snapshot(root)
         preview = update(root)['data']
         update(root, apply=True, preview_id=preview['preview_id'], expected_head=preview['reviewed_head'])
         after = snapshot(root)
         self.assertTrue(update(root)['data']['already_current'])
-        for name in ('conversation.md', 'debugging.md', 'agents.md'):
-            relative = '.novel-notebook/workflows/' + name
-            self.assertEqual(before[relative], after[relative])
+        roles = '.novel-notebook/workflows/agents.md'
+        self.assertEqual(before[roles], after[roles])
+        for name in ('conversation.md', 'debugging.md'):
+            self.assertIn(b'debug preference', (root / '.novel-notebook/workflows' / name).read_bytes())
+        self.assertIn(b'Custom writer direction.', (root / 'AGENTS.md').read_bytes())
         path = root / '.novel-notebook/workflows/character-development.md'
         path.write_bytes(path.read_bytes() + b'Custom guidance.\n')
         from novel_creator.cli import ToolError

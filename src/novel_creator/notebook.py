@@ -8,6 +8,8 @@ import tomllib
 from importlib.resources import files
 
 from .cli import ToolError
+from .project_config import (PROJECT_CONFIG_NAME, append_project_config_ignore,
+                             ensure_project_config, validate_project_config)
 
 
 _SKILLS = ('novel-outline', 'novel-book-idea', 'novel-premise',
@@ -127,7 +129,7 @@ def initialize(target, *, title=None, language='en', host='codex', skill_source=
     codex = files('novel_creator.codex').joinpath('notebook')
     default_layout = host == 'codex' and skill_source == 'project'
     hosts = ('codex', 'claude') if host == 'both' else (host,)
-    planned = {'.gitignore': b'.env\n.env.*\n*.key\n*.pem\n.novel-notebook/local/\n',
+    planned = {'.gitignore': append_project_config_ignore(b'.env\n.env.*\n*.key\n*.pem\n.novel-notebook/local/\n'),
                '.gitattributes': b'*.md text eol=lf\n'}
     for selected in hosts:
         instruction_name = 'AGENTS.md' if selected == 'codex' else 'CLAUDE.md'
@@ -182,6 +184,7 @@ def initialize(target, *, title=None, language='en', host='codex', skill_source=
             with path.open('xb') as stream:
                 stream.write(raw.replace(b'\r\n', b'\n'))
         git(root, 'init', '-b', 'main')
+        ensure_project_config(root)
         git(root, 'add', '--', *planned)
         git(root, 'commit', '-m', 'Create story notebook', '--', *planned)
     except (OSError, ToolError) as error:
@@ -268,6 +271,67 @@ def _append_side_character(agents, template):
     return agents + (b'\n' if agents.endswith(b'\n') else b'\n\n') + section + b'\n'
 
 
+_DEBUG_ROUTING = b'''<!-- novel-creator:debugging:start -->
+At the start of an ordinary writing session, before creative work, follow
+[session debugging](.novel-notebook/workflows/debugging.md). Check once with
+`novel-creator debug preference --novel PATH --json` and start local capture
+only if `data.enabled` is true or the writer explicitly requests it. Capture
+uses only the UUID returned for this session. Honor explicit off requests.
+A successful stop or stop/export keeps capture off for the rest of this session
+unless explicitly restarted. Skip the check and automatic start for read-only
+help, analysis and maintenance. If the CLI, check or start fails, disclose the
+gap and continue with native tools. Keep private `.novel` contents out of
+agent context and reports.
+<!-- novel-creator:debugging:end -->'''
+_OLD_DEBUG_ROOT = b'''On an explicit request to start debugging or export a debug report, follow
+[session debugging](.novel-notebook/workflows/debugging.md). Debugging is off
+unless explicitly started for this writing session; ordinary writing needs no
+debug recorder or Python runtime.'''
+_OLD_DEBUG_POINTER = (b'<!-- novel-creator-debug:start -->\n## Optional session debugging\n\n'
+                      b'On an explicit request to start debugging or export a debug report, follow '
+                      b'[session debugging](.novel-notebook/workflows/debugging.md). '
+                      b'Debugging is off unless explicitly started for this writing session.\n'
+                      b'<!-- novel-creator-debug:end -->')
+
+
+def _append_debug_ignore(raw):
+    """Keep the debug directory ignored while retaining all original ignore bytes."""
+    local_rule = b'.novel-notebook/local/'
+    rules = raw.removeprefix(b'\xef\xbb\xbf').split(b'\n')
+    for line in reversed(rules):
+        line = line.removesuffix(b'\r').rstrip(b' ')
+        if not line or line.startswith(b'#') or line in (b'/.novel', b'!/.novel'):
+            continue
+        if line == local_rule:
+            return raw
+        break
+    newline = b'\r\n' if b'\r\n' in raw and b'\n' not in raw.replace(b'\r\n', b'') else b'\n'
+    separator = newline if raw and not raw.endswith(b'\n') else b''
+    return raw + separator + local_rule + newline
+
+
+def _debug_routing(instructions):
+    """Refresh exact shipped debugging instructions while retaining other root bytes."""
+    current = instructions.replace(b'\r\n', b'\n')
+    markers = (b'<!-- novel-creator:debugging:', b'<!-- novel-creator-debug:')
+    routes = (_DEBUG_ROUTING, _OLD_DEBUG_POINTER, _OLD_DEBUG_ROOT)
+    matches = []
+    for route in routes:
+        pattern = rb'\r?\n'.join(map(re.escape, route.splitlines()))
+        matches.extend(re.finditer(rb'^' + pattern + rb'(?=\r?$)', instructions, re.M))
+    if (len(matches) > 1 or any(current.count(marker) !=
+            sum(match[0].count(marker) for match in matches) for marker in markers)):
+        raise ToolError(3, 'Customized conflicting debugging instruction block')
+    if matches:
+        match = matches[0]
+        if match[0].replace(b'\r\n', b'\n') == _DEBUG_ROUTING:
+            return instructions
+        replacement = _DEBUG_ROUTING.replace(b'\n', b'\r\n') if b'\r\n' in match[0] else _DEBUG_ROUTING
+        return instructions[:match.start()] + replacement + instructions[match.end():]
+    separator = b'\n' if instructions.endswith(b'\n') else b'\n\n'
+    return instructions + separator + _DEBUG_ROUTING + b'\n'
+
+
 def update(target, *, apply=False, preview_id=None, expected_head=None):
     """Preview or explicitly update focused methods in a format-1 notebook.
 
@@ -350,7 +414,14 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
         raise ToolError(3, 'Notebook instructions must not be hard-linked to another file')
     codex = files('novel_creator.codex').joinpath('notebook')
     shared = files('novel_creator.notebook_resources').joinpath('workflows')
+    config_exists = validate_project_config(root)
     desired = {}
+    for name in ('debugging.md', 'conversation.md'):
+        desired['.novel-notebook/workflows/' + name] = shared.joinpath(name).read_bytes().replace(b'\r\n', b'\n')
+    ignore = read('.gitignore') or b''
+    planned_ignore = append_project_config_ignore(_append_debug_ignore(ignore))
+    if planned_ignore != ignore:
+        desired['.gitignore'] = planned_ignore
     for name in _FOCUS:
         desired[f'.agents/skills/novel-{name}/SKILL.md'] = codex.joinpath(
             'skills', f'novel-{name}', 'SKILL.md').read_bytes().replace(b'\r\n', b'\n')
@@ -377,7 +448,7 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
                 or comparable_agents.count(_ROUTING_END.encode()) != 1
                 or _ROUTING not in comparable_agents):
             raise ToolError(3, 'Customized focused-method instructions conflict with the notebook retrofit')
-    elif comparable_agents != default_agents:
+    elif comparable_agents != default_agents and comparable_agents.replace(_OLD_DEBUG_ROOT, _DEBUG_ROUTING) != default_agents:
         desired['AGENTS.md'] = agents + (b'\n' if agents.endswith(b'\n') else b'\n\n') + _ROUTING
     # Refresh only the known published Character section or append a missing one.
     section = re.search(_CHARACTER_SECTION,
@@ -400,7 +471,7 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
     else:
         desired['AGENTS.md'] = base + (b'\n' if base.endswith(b'\n') else b'\n\n') + section
     base = desired.get('AGENTS.md', agents)
-    updated_agents = _append_side_character(base, default_agents)
+    updated_agents = _debug_routing(_append_side_character(base, default_agents))
     if updated_agents != base:
         desired['AGENTS.md'] = updated_agents
     changes = []
@@ -410,23 +481,27 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
         if relative != 'AGENTS.md' and original is not None and original.replace(b'\r\n', b'\n') != raw:
             approved = _CLARIFY_ORIGINALS.get(relative)
             from .retro_issue_provenance import KNOWN
-            trusted = (approved if isinstance(approved, tuple) else (approved,)) + (
-                tuple(KNOWN['help.md']) if relative == '.novel-notebook/workflows/help.md' else ())
-            if hashlib.sha256(original.replace(b'\r\n', b'\n')).hexdigest() not in trusted:
+            trusted = (approved if isinstance(approved, tuple) else (approved,)) + tuple(
+                KNOWN.get(relative.removeprefix('.novel-notebook/workflows/'), ()))
+            if relative != '.gitignore' and hashlib.sha256(original.replace(b'\r\n', b'\n')).hexdigest() not in trusted:
                 raise ToolError(3, 'Customized notebook resource would be overwritten: ' + relative)
             identity = safe(root / relative).stat()
             if identity.st_nlink != 1:
                 raise ToolError(3, 'Notebook resource must not be hard-linked: ' + relative)
             replacement_identities[relative] = (identity.st_dev, identity.st_ino)
             changes.append({'path': relative, 'action': 'replace'})
-        elif relative == 'AGENTS.md' and not raw.startswith(original):
-            replacement_identities[relative] = input_identities[relative]
-            changes.append({'path': relative, 'action': 'replace'})
-        elif original is None or (relative == 'AGENTS.md' and original != raw):
-            changes.append({'path': relative, 'action': 'append' if original is not None else 'add'})
+        elif original is None:
+            changes.append({'path': relative, 'action': 'add'})
+        elif relative == 'AGENTS.md' and original != raw:
+            action = 'append' if raw.startswith(original) else 'replace'
+            if action == 'replace':
+                replacement_identities[relative] = input_identities[relative]
+            changes.append({'path': relative, 'action': action})
     # Validate links against actual existing files plus the complete planned set.
     # Resources are data; never run notebook-controlled code to inspect a project.
     for relative, raw in desired.items():
+        if not relative.endswith('.md'):
+            continue
         for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', raw.decode('utf-8')):
             if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', link):
                 continue
@@ -434,9 +509,13 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
             if not destination.is_relative_to(root):
                 raise ToolError(3, 'Notebook resource link leaves the project: ' + relative)
             linked = destination.relative_to(root).as_posix()
+            if linked.casefold() == PROJECT_CONFIG_NAME.casefold():
+                continue
             if linked not in desired:
                 read(linked, required=True)
-    binding = {'root': str(root), 'version': __version__, 'head': head,
+    if not config_exists:
+        changes.append({'path': PROJECT_CONFIG_NAME, 'action': 'create local'})
+    binding = {'root': str(root), 'version': __version__, 'head': head, 'config_exists': config_exists,
                'root_identity': (root.stat().st_dev, root.stat().st_ino),
                'git_identity': ((root / '.git').stat().st_dev, (root / '.git').stat().st_ino),
                'input_identities': input_identities,
@@ -467,6 +546,8 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
     try:
         for change in changes:
             relative = change['path']
+            if relative == PROJECT_CONFIG_NAME:
+                continue
             path = safe(root / relative)
             path.parent.mkdir(parents=True, exist_ok=True)
             safe(path)
@@ -521,6 +602,9 @@ def update(target, *, apply=False, preview_id=None, expected_head=None):
                         raise ToolError(3, 'Notebook instructions changed during update; preserve them and take a fresh preview')
                     stream.write(raw[len(before[relative]):])
             written.append(relative)
+        check_git_state()
+        if ensure_project_config(root):
+            written.append(PROJECT_CONFIG_NAME)
     except (OSError, ToolError) as error:
         raise ToolError(5, 'Notebook retrofit is partial; preserve completed resources and custom files, take a fresh preview and explicitly apply the remaining changes',
                         data={'ready': False, 'partial': True, 'written_paths': written,

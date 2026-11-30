@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 
 from .cli import ToolError
+from .project_config import (PROJECT_CONFIG_NAME, append_project_config_ignore,
+                             ensure_project_config, validate_project_config)
 from .retro_issue_provenance import KNOWN, PREVIOUS_PROJECT_SKILLS, SESSION_BLOCKS
 
 START = '<!-- novel-creator:issue-retro:start -->'
@@ -118,7 +120,7 @@ def setup(args):
     inspect('notebook/working-summary.md', True)
     inspect('.novel-notebook/languages/' + metadata['language'] + '.md', True)
     try:
-        from .notebook import _host_text
+        from .notebook import _append_debug_ignore, _debug_routing, _host_text
     except ModuleNotFoundError as error:
         if error.name != __package__ + '.notebook':
             raise
@@ -133,6 +135,7 @@ def setup(args):
                 raise ValueError()
         except (ValueError, KeyError, TypeError):
             raise ToolError(3, 'Unrecognized notebook integration marker') from None
+    config_exists = validate_project_config(root)
     desired = {}
     conflicts = {}
     workflows = files('novel_creator.notebook_resources').joinpath('workflows')
@@ -200,7 +203,7 @@ def setup(args):
                     raise ToolError(3, 'Unrecognized conflicting retrospective instruction; preserve and review custom guidance')
                 original_without_old = original
             new = original_without_old + (b'\n' if original_without_old.endswith(b'\n') else b'\n\n') + route.encode()
-        desired[relative] = new
+        desired[relative] = _debug_routing(new)
         if source == 'project':
             relative = ('.agents' if selected == 'codex' else '.claude') + '/skills/novel-retro/SKILL.md'
             raw = files('novel_creator.codex').joinpath('notebook/skills/novel-retro/SKILL.md').read_text(encoding='utf-8')
@@ -212,8 +215,9 @@ def setup(args):
                     raise ToolError(3, 'Customized notebook retro skill would be overwritten')
             desired[relative] = raw
     ignore = inspect('.gitignore') or b''
-    if not ignore.splitlines() or ignore.splitlines()[-1] != b'.novel-notebook/local/':
-        desired['.gitignore'] = ignore + (b'\n' if ignore and not ignore.endswith(b'\n') else b'') + b'.novel-notebook/local/\n'
+    updated_ignore = append_project_config_ignore(_append_debug_ignore(ignore))
+    if updated_ignore != ignore:
+        desired['.gitignore'] = updated_ignore
     # Bind every local link target inspected by the desired resources as well.
     for relative, raw in list(desired.items()):
         if not relative.endswith('.md'):
@@ -225,18 +229,22 @@ def setup(args):
             if not destination.is_relative_to(root):
                 raise ToolError(3, 'Resource link leaves notebook: ' + relative)
             linked = destination.relative_to(root).as_posix()
+            if linked.casefold() == PROJECT_CONFIG_NAME.casefold():
+                continue
             if linked not in desired:
                 inspect(linked, True)
     root_info = root.stat()
     git_info = (root / '.git').stat()
     binding = dict(root=str(root), root_identity=(root_info.st_dev, root_info.st_ino), git_identity=(git_info.st_dev, git_info.st_ino), head=head,
+                   config_exists=config_exists,
                    inputs={p: None if value is None else [hashlib.sha256(value[0]).hexdigest(), value[1]] for p, value in sorted(inputs.items())},
                    outputs={p: hashlib.sha256(raw).hexdigest() for p, raw in sorted(desired.items())})
     preview = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
     changes = [p for p, raw in desired.items()
                if p not in conflicts and (inputs[p] is None or inputs[p][0] != raw)]
-    already_current = not (changes or conflicts)
-    result = dict(ready=already_current, applied=False, preview_id=preview, reviewed_head=head, changes=changes,
+    planned_changes = changes if config_exists else [*changes, PROJECT_CONFIG_NAME]
+    already_current = not (planned_changes or conflicts)
+    result = dict(ready=already_current, applied=False, preview_id=preview, reviewed_head=head, changes=planned_changes,
                   host=host, skill_source=source, novel_path=str(root), already_current=already_current,
                   next_action='Review this preview, then explicitly apply with its ID and HEAD. No story files, staging or commits are changed.')
     if not apply:
@@ -284,11 +292,13 @@ def setup(args):
                 raise ToolError(3, 'Written resource changed unexpectedly: ' + relative)
             inspected[relative] = inputs[relative]
             written.append(relative)
+        for name, expected in inspected.items():
+            unchanged(name, expected)
+        if git('rev-parse', '--verify', 'HEAD') != head:
+            raise ToolError(3, 'Notebook HEAD changed during setup')
+        if ensure_project_config(root):
+            written.append(PROJECT_CONFIG_NAME)
     except (OSError, ToolError) as error:
         raise ToolError(5, 'Issue setup is partial; preserve completed files and take a fresh preview to resume safely', data=dict(partial=True, written_paths=written)) from error
-    for name, expected in inspected.items():
-        unchanged(name, expected)
-    if git('rev-parse', '--verify', 'HEAD') != head:
-        raise ToolError(5, 'Issue setup is partial; HEAD changed, take a fresh preview', data=dict(partial=True, written_paths=written))
     result.update(ready=True, applied=True, next_action='Review uncommitted resources and actual skill links, then reread/reload project instructions and skills in the host. No novel save or commit was made.')
     return result

@@ -116,3 +116,26 @@ KNOWN['retrospective.md'] |= frozenset({
 })
 
 SESSION_BLOCKS = ("<!-- novel-creator:session-guidance:start -->\nFollow the revised [conversation and save rules](.novel-notebook/workflows/conversation.md),\n[character-development boundary](.novel-notebook/workflows/character-development.md)\nand [role ownership](.novel-notebook/workflows/agents.md). These shared rules\nclarify older general save wording: writer approval, verified file saves and\nverified local Git checkpoints are distinct. Approved but unwritten work remains\nunsaved; saved files can have a pending checkpoint. Keep character-development\ndrafts in chat until explicit save authority, including during a pending save.\nUse the host's approved scoped access route when available for an authorized\ncheckpoint, preserving unrelated staging; otherwise disclose the limitation.\nFor an explicitly requested local notebook retrospective, follow the read-only\n[debugging guide](.novel-notebook/workflows/debugging.md#local-notebook-retrospective)\non writer-selected public evidence. This adds no retrospective CLI, capture\nactivation, upload or publication authority.\n<!-- novel-creator:session-guidance:end -->", "<!-- novel-creator:session-guidance:start -->\nFollow the revised [conversation and save rules](.novel-notebook/workflows/conversation.md),\n[character-development boundary](.novel-notebook/workflows/character-development.md)\nand [role ownership](.novel-notebook/workflows/agents.md). These shared rules\nclarify older general save wording: writer approval, verified file saves and\nverified local Git checkpoints are distinct. Approved but unwritten work remains\nunsaved; saved files can have a pending checkpoint. Keep character-development\ndrafts in chat until explicit save authority, including during a pending save.\nUse the host's approved scoped access route when available for an authorized\ncheckpoint, preserving unrelated staging; otherwise disclose the limitation.\nFor a requested retrospective or active-session opt-in at explicit closure,\nfollow the [retrospective workflow](.novel-notebook/workflows/retrospective.md).\nStop known current debugging before review and keep it off. Exact outgoing\nissue/attachment approval is required before sharing; no story save or commit.\n<!-- novel-creator:session-guidance:end -->")
+
+# Pre-project-config workflow snapshots from 2b33d6aa81fde31868a7b9530cdd1175b739fd29.
+KNOWN['conversation.md'] |= frozenset({
+    'ffbace2ddacbbe95a5dda5a38dc68540b0dc51c790e61de0502ab61051ffb0de',  # codex/project
+    '7daa12e2469e257e23775b3322ea446ef9e1ceb0e82a7f9cb1c00a6287bb42d4',  # codex/plugin
+    'd1afc2f633304fe4a43b61bd85c9906c858d2c393932aa9b7fbfac29d0de1133',  # claude/project
+    'dbaceeb30030e54140aafb4b385ff6ed19e4dc178e6898c931050712d3e797a6',  # claude/plugin
+    'f047c2080506bf96befc6500a0bdc76d6296e5d1c9a7f3ff38df8d26a3d5b70e',  # both/project
+    '1d37b9817a90b0f75fb749a61c7ed4087cce3709457934c9149e843192c3ccfb',  # both/plugin
+})
+KNOWN['debugging.md'] |= frozenset({
+    '2207ac793b475250bdcf0e797c1541800d4e46a705e1a8221fbe2bbc43fcdfe5',  # codex/project, codex/plugin, claude/project, claude/plugin, both/project, both/plugin
+})
+
+# Published 0.10.7 conversation guide from qualified source commit 7f1f0f6.
+KNOWN['conversation.md'] |= frozenset({
+    '550c4146e956bdc833bd7c695604a2e2b4b8ec5f541c59cccf490279a7052110',  # Codex/project
+    'd54014705cfd1fc27a21cf1923676e96cda9423a8a8d5428704faf1afc1b3dc3',  # Codex/plugin
+    'ff785d6f2def02940c7d000e2fd8ebe458f52ba330c8ea6b31f02d2e7e538953',  # Claude/project
+    'd686a6c609542c133cf3a4f631558e1cbb8b6e3dd60e65276b4cd9a0916014f5',  # Claude/plugin
+    'c1702b10c222d5d427a4b854da5f57a1ecf60accbecf17469986cab2f232cb4e',  # Both/project
+    '643541a34a02bd924b9eafe4da156ae422bded3d4f1a594ad5d190ff9fe53c06',  # Both/plugin
+})

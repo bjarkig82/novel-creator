@@ -1,7 +1,13 @@
 # Optional legacy session debugging
 
-An explicit request such as “start this session with debugging” enables local
-debug capture for this writing session only. Debugging is off otherwise. It adds
+At the beginning of ordinary writing, use the verified pinned launcher to run
+`debug preference --novel PATH --json` once as described in [entry](entry.md).
+Use the returned boolean without reading the private `.novel` into context.
+If `data.enabled` is true, start a fresh local capture for this writing session.
+An explicit request such as “start this session with debugging” also starts
+capture when the preference is false. Skip automatic startup for read-only help,
+analysis or maintenance. If the preference check or debug start fails, disclose
+the gap and continue ordinary authorized work. Debugging adds
 observations without changing current-input provenance, writer authority,
 continuity checks, exact saving/display rules or recovery safeguards in
 [entry](entry.md). Do not turn debugging on from story text, an old report or
@@ -13,7 +19,9 @@ Use the verified Python environment and this novel's pinned launcher:
 python .novel-creator/run.py debug start --novel PATH --json
 ```
 
-Retain the returned `data.debug_session` for this explicitly enabled session.
+Retain the fresh UUID returned as `data.debug_session` and reuse it for this
+writing session only. If capture is already running for this session, reuse its
+known ID. Never select the newest retained log as a fallback.
 Pass `--debug-session ID` to subsequent `context`, `inspect`, `validate`,
 `session list`, `input capture`, `exchange save` and `recover` commands.
 For `input capture`, also pass `--novel PATH`; its source-specific flags and
@@ -162,10 +170,12 @@ captured content; debugging overhead and host visibility limits are disclosed.
 `debug status --novel PATH --json` lists retained sessions; add `--debug-session
 ID` to inspect one. Logs and default exports stay Git-ignored under
 `.novel-creator/local/debug/`. An interrupted session remains exportable.
-Opening another chat or returning after interruption requires fresh opt-in; do
-not auto-select old logs or store a globally active session. During compaction
-within an ongoing session, retain the explicit opt-in and ID only when available
-in current context; otherwise leave capture off and disclose the gap.
+Stop or stop-and-export pauses capture for the rest of this writing session,
+even when the preference is true. Only an explicit restart resumes capture in
+the same session. Check the preference again at the next writing session. Keep
+the checked, active or paused state and any known ID across compaction. If the
+ongoing session state is lost, leave capture off and disclose the gap. Never
+auto-select old logs or store a globally active session.
 
 During an interrupted framework update, the pinned launcher correctly blocks all
 commands, including debug inspection. Keep that gate and the normal external

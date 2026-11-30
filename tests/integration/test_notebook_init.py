@@ -88,6 +88,11 @@ class NotebookInitialization(unittest.TestCase):
 
     def test_debug_guidance_is_installed_without_enabling_capture_and_logs_are_ignored(self):
         self.initialize()
+        self.assertEqual((self.target / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assertIn(b'/.novel', subprocess.check_output(
+            ['git', '-C', str(self.target), 'show', 'HEAD:.gitignore']).splitlines())
+        self.assertEqual(subprocess.check_output(
+            ['git', '-C', str(self.target), 'ls-files', '--', '.novel']), b'')
         workflow = self.target / '.novel-notebook/workflows/debugging.md'
         self.assertTrue(workflow.is_file())
         self.assertIn('.novel-notebook/workflows/debugging.md',

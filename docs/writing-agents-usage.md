@@ -207,14 +207,17 @@ cause of a voice pause has been established.
 
 ## Optional debugging
 
-With this checkout's debugging support, explicitly ask “start this session with
-debugging,” then “stop debugging and export a report.” The
+Set `DEBUGGING=true` in the project's Git-ignored `.novel` file to start local
+debugging automatically in each new writing session. You can also ask “start
+this session with debugging” at any time. “Stop debugging and export a report”
+stops capture for the current session and produces a ZIP.
+[Set up project config](upgrading-projects.md#project-local-config-and-automatic-debugging).
+
+The
 [debugging workflow](../notebook/workflows/debugging.md) records available public
 conversation, working context, file changes and role/handoff observations in a
-local ZIP. Ordinary writing still requires no Python recorder. Existing notebooks
-can opt into only this addition with `novel-creator debug setup --novel PATH`;
-this does not update their other guidance or change their story files. Actual
-host conversation capture remains dependent on available public tools.
+local ZIP. Ordinary writing can continue with native tools when the recorder
+is unavailable. Conversation capture depends on the tools the host exposes.
 
 ## Shared notes and manuscript ownership
 

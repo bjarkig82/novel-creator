@@ -7,9 +7,9 @@ assume nested project instructions were automatically loaded. For future session
 select/open the novel root in the host. If it is inaccessible, disclose the actual
 limit before continuing; do not initialize again or invent saved context.
 
-On an explicit request to start debugging or export a debug report, follow
-[session debugging](debugging.md). Debugging is off unless explicitly started for
-this writing session. It does not relax the provenance or save/display rules below.
+For manual debug start, stop or export, follow [session debugging](debugging.md).
+Read-only help, analysis and maintenance-only work skip automatic debugging.
+When ordinary writing begins, use the session startup check below.
 
 ## Discover and verify the legacy runtime
 
@@ -30,8 +30,8 @@ Python and lose installed dependencies.
 For an evidence-backed candidate, first make read-only checks using that exact
 executable: confirm Python >=3.11 and installed distribution versions satisfying
 packaging >=24, jsonschema >=4.23,<5 and jsonschema-rs >=0.59,<0.60 (for example
-with `importlib.metadata` and `packaging.specifiers`). Then run that executable
-with the selected novel's pinned `.novel-creator/run.py context --novel PATH --view working --json`
+with `importlib.metadata` and `packaging.specifiers`). Then run that executable with the
+selected novel's pinned `.novel-creator/run.py context --novel PATH --view working --json`
 from the novel root. Require successful output for the intended novel before any
 write; damaged records, maintenance holds or missing dependencies are failures,
 not an empty story. Use that verified environment for subsequent pinned commands.
@@ -41,6 +41,16 @@ passes, report the concrete failure and ask one focused environment question.
 Do not install globally, resolve ambiguity by silently choosing system Python,
 or store machine paths in story data or committed instructions. No durable runtime
 file is required. The installed getting-started guide explains manual setup.
+
+After runtime and novel verification, run
+`python .novel-creator/run.py debug preference --novel PATH --json` once at the
+start of an ordinary writing session. Use only the returned `data.enabled`
+boolean. Never open or copy the private `.novel` into context. If true, follow
+[session debugging](debugging.md) to start a fresh capture and pass the returned
+session ID to the first ordinary working-context read and later operations.
+The preliminary verification probe can remain uncaptured. If false, proceed
+normally. If the check or start fails, disclose the capture gap and continue
+under the existing writing safeguards.
 
 ## Continue with installed safeguards
 

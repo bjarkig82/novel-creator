@@ -9,7 +9,7 @@ import re
 import sys
 import uuid
 
-from . import records, storage, validation
+from . import project_config, records, storage, validation
 from . import __version__
 from .cli import ToolError
 
@@ -129,6 +129,7 @@ def initialize(target, original_text, *, fault=None, request=None):
     for parent in root.parents:
         if parent.exists() and storage.git(parent, 'rev-parse', '--show-toplevel', check=False).returncode == 0:
             raise ToolError(3, 'Novel must be outside the framework and every other Git repository')
+    project_config.project_config_exists(root)
     from .maintenance import ensure_ready
     ensure_ready(root, read_only=True)
     manifest_path = root / '.novel-creator/manifest.json'
@@ -169,11 +170,12 @@ def initialize(target, original_text, *, fault=None, request=None):
         except (ValueError, TypeError, KeyError) as error:
             raise ToolError(4, 'Partial setup evidence is unreadable') from error
     else:
-        allowed = {'.git', 'AGENTS.md', '.gitignore', '.gitattributes'}
+        allowed = {project_config.PROJECT_CONFIG_NAME, '.git', 'AGENTS.md', '.gitignore', '.gitattributes'}
         if root.exists() and any(p.name not in allowed or p.is_symlink() for p in root.iterdir()):
             raise ToolError(3, 'Existing content requires a separate novel path')
         if root.exists() and (root / '.git').exists():
             storage.root_path(root)
+            project_config.validate_project_config(root)
             if storage.head(root) is not None:
                 raise ToolError(3, 'Existing repository is not an empty novel target')
         existing_parent = root if root.exists() else next(p for p in root.parents if p.exists())
@@ -183,10 +185,11 @@ def initialize(target, original_text, *, fault=None, request=None):
                                ('.gitattributes', b'.novel-creator/** text eol=lf\nstory/exchanges/** text eol=lf\n.agents/skills/** text eol=lf\n')]:
             old = (root / name).read_bytes() if (root / name).exists() else b''
             planned[name] = _append(old, addition)
+        planned['.gitignore'] = project_config.append_project_config_ignore(planned['.gitignore'])
         planned['AGENTS.md'] = ((root / 'AGENTS.md').read_bytes() if (root / 'AGENTS.md').exists()
                                 else files('novel_creator.codex').joinpath('AGENTS.production.md').read_bytes())
         shared = {'AGENTS.md': {'role': 'instructions', 'required_lines': []},
-                  '.gitignore': {'role': 'ignore_rules', 'required_lines': ['.novel-creator/local/', '__pycache__/', '*.pyc']},
+                  '.gitignore': {'role': 'ignore_rules', 'required_lines': ['.novel-creator/local/', '__pycache__/', '*.pyc', '/.novel']},
                   '.gitattributes': {'role': 'attributes', 'required_lines': [
                       '.novel-creator/** text eol=lf', 'story/exchanges/** text eol=lf', '.agents/skills/** text eol=lf']}}
         if planned['AGENTS.md'] == files('novel_creator.codex').joinpath('AGENTS.production.md').read_bytes():
@@ -203,6 +206,9 @@ def initialize(target, original_text, *, fault=None, request=None):
         if not (root / '.git').exists():
             storage.git(root, 'init', '-b', 'main')
         _reserve_setup(storage.safe_path(root, '.novel-creator/local/setup/state.json'), state)
+    supports_config = '.novel-creator/src/novel_creator/project_config.py' in planned
+    if supports_config:
+        project_config.validate_project_config(root)
     _preflight(root)
     for name, raw in planned.items():
         path = storage.safe_path(root, name, setup=True)
@@ -219,6 +225,8 @@ def initialize(target, original_text, *, fault=None, request=None):
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
+    if supports_config:
+        project_config.ensure_project_config(root)
     saved = storage.save(root, state['bundle'], fault=fault)
     result = _result(root, saved)
     return _command_result(root, result)

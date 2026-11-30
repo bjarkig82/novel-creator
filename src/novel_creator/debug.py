@@ -21,14 +21,10 @@ import zipfile
 
 from . import __version__
 from .cli import ToolError
+from .project_config import PROJECT_CONFIG_NAME, read_debugging_preference
 
 _VERSION = 1
 _ACTIVE = ContextVar('novel_creator_debug', default=None)
-_POINTER = (b'<!-- novel-creator-debug:start -->\n## Optional session debugging\n\n'
-            b'On an explicit request to start debugging or export a debug report, follow '
-            b'[session debugging](.novel-notebook/workflows/debugging.md). '
-            b'Debugging is off unless explicitly started for this writing session.\n'
-            b'<!-- novel-creator-debug:end -->\n')
 
 
 def _now():
@@ -80,7 +76,7 @@ def _git(root, *args):
     return result.stdout.decode('utf-8', 'replace').strip() if result.returncode == 0 else None
 
 
-def _projects(novel, project_format=None):
+def _projects(novel, project_format=None, *, require_debug_path=True):
     root = _guard(novel)
     if not root.is_dir() or not _guard(root / '.git').is_dir():
         raise ToolError(2, 'Debugging requires an existing independent novel Git root')
@@ -91,13 +87,15 @@ def _projects(novel, project_format=None):
                   _guard(root / '.novel-creator').is_dir() and
                   _guard(root / '.novel-creator/manifest.json').is_file())
     if has_legacy:
-        yield root, 'legacy', _guard(root / '.novel-creator/local/debug')
+        base = root / '.novel-creator/local/debug'
+        yield root, 'legacy', _guard(base) if require_debug_path else base
     if (project_format in (None, 'novel-notebook') and
             _guard(root / 'notebook').is_dir() and
             _guard(root / 'notebook/project.md').is_file() and
             _guard(root / '.novel-notebook').is_dir() and
             _guard(root / '.novel-notebook/workflows').is_dir()):
-        yield root, 'novel-notebook', _guard(root / '.novel-notebook/local/debug')
+        base = root / '.novel-notebook/local/debug'
+        yield root, 'novel-notebook', _guard(base) if require_debug_path else base
     elif not has_legacy:
         if project_format is not None:
             raise ToolError(2, f'No supported {project_format} format was found in the selected novel')
@@ -142,9 +140,21 @@ def _write_json(path, value):
 
 
 @contextmanager
+def _open_private_debug_file(path, mode):
+    with _guard(path).open(mode) as stream:
+        if os.fstat(stream.fileno()).st_nlink != 1:
+            raise ToolError(2, 'Debug evidence and inputs require unlinked files')
+        yield stream
+
+
+def _read_private_debug_file(path):
+    with _open_private_debug_file(path, 'rb') as stream:
+        return stream.read()
+
+
+@contextmanager
 def _lock(directory):
-    path = _guard(directory / 'session.lock')
-    with path.open('a+b') as stream:
+    with _open_private_debug_file(directory / 'session.lock', 'a+b') as stream:
         if stream.seek(0, 2) == 0:
             stream.write(b'0')
             stream.flush()
@@ -167,7 +177,7 @@ def _lock(directory):
 
 def _metadata(directory):
     try:
-        value = _loads(_guard(directory / 'session.json').read_bytes())
+        value = _loads(_read_private_debug_file(directory / 'session.json'))
         if (not isinstance(value, dict) or value.get('debug_version') != _VERSION or
                 value.get('debug_session') != directory.name or
                 value.get('state') not in ('recording', 'stopped') or
@@ -183,8 +193,10 @@ def _metadata(directory):
 
 
 def _events(directory):
-    path = _guard(directory / 'events.jsonl')
-    raw = path.read_bytes() if path.exists() else b''
+    try:
+        raw = _read_private_debug_file(directory / 'events.jsonl')
+    except FileNotFoundError:
+        raw = b''
     events, warnings = [], []
     previous = 0
     for number, line in enumerate(raw.splitlines(keepends=True), 1):
@@ -222,7 +234,7 @@ def _append(directory, event):
     item = dict(event, debug_version=_VERSION, debug_session=directory.name,
                 timestamp=_now(), sequence=len(events) + 1)
     raw = _json(item) + b'\n'
-    with _guard(directory / 'events.jsonl').open('ab') as stream:
+    with _open_private_debug_file(directory / 'events.jsonl', 'ab') as stream:
         stream.write(raw)
         stream.flush()
         os.fsync(stream.fileno())
@@ -241,7 +253,8 @@ def setup(novel):
     root, kind, base = _project(novel)
     if kind != 'novel-notebook':
         raise ToolError(3, 'Legacy debugging support uses the existing explicit framework-update route')
-    from .notebook import _host_text
+    from .notebook import _append_debug_ignore, _debug_routing, _host_text
+    from .retro_issue_provenance import KNOWN
     marker = _guard(root / '.novel-notebook/integration.json')
     host, skill_source = 'codex', 'project'
     if marker.exists():
@@ -260,10 +273,14 @@ def setup(novel):
     workflow = _guard(root / '.novel-notebook/workflows/debugging.md')
     ignore = _guard(root / '.gitignore')
     original_ignore = ignore.read_bytes() if ignore.exists() else b''
-    if workflow.exists() and workflow.read_bytes() != resource:
-        raise ToolError(3, 'Existing debugging guidance differs; preserve it and reconcile explicitly')
     additions = []
-    if not workflow.exists():
+    if workflow.exists():
+        original_workflow = workflow.read_bytes().replace(b'\r\n', b'\n')
+        if original_workflow != resource:
+            if hashlib.sha256(original_workflow).hexdigest() not in KNOWN['debugging.md']:
+                raise ToolError(3, 'Existing debugging guidance differs; preserve it and reconcile explicitly')
+            additions.append((workflow, resource))
+    else:
         additions.append((workflow, resource))
     # The current debug guide links this passive snapshot. Adding it never
     # enables participation or installs an issue entry; custom copies stay put.
@@ -280,12 +297,12 @@ def setup(novel):
         if not instructions.is_file():
             raise ToolError(3, 'Notebook host instructions are missing; preserve the project and inspect its integration settings')
         original = instructions.read_bytes()
-        if b'<!-- novel-creator-debug:' in original and _POINTER not in original:
-            raise ToolError(3, 'Existing debugging instruction block differs; preserve it and reconcile explicitly')
-        if b'.novel-notebook/workflows/debugging.md' not in original:
-            additions.append((instructions, original + (b'\n' if original and not original.endswith(b'\n') else b'') + b'\n' + _POINTER))
-    if b'.novel-notebook/local/' not in original_ignore.splitlines():
-        additions.append((ignore, original_ignore + (b'\n' if original_ignore and not original_ignore.endswith(b'\n') else b'') + b'.novel-notebook/local/\n'))
+        updated = _debug_routing(original)
+        if updated != original:
+            additions.append((instructions, updated))
+    updated_ignore = _append_debug_ignore(original_ignore)
+    if updated_ignore != original_ignore:
+        additions.append((ignore, updated_ignore))
     for path, _ in additions:
         if path.exists() and path.stat().st_nlink != 1:
             raise ToolError(3, 'Notebook debugging setup refuses hard-linked resources; preserve and inspect them')
@@ -382,7 +399,17 @@ def _snapshot(root, directory, reference):
         return {'path': relative, 'phase': phase, 'exists': False}
     if not target.is_file():
         raise ToolError(2, 'Snapshot requires an ordinary file')
-    raw = target.read_bytes()
+    with target.open('rb') as stream:
+        info = os.fstat(stream.fileno())
+        if info.st_nlink > 1:
+            try:
+                config = (root / PROJECT_CONFIG_NAME).lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if os.path.samestat(info, config):
+                    raise ToolError(2, 'Snapshot is outside supported public story files')
+        raw = stream.read()
     try:
         raw.decode('utf-8')
     except UnicodeError as error:
@@ -396,7 +423,7 @@ def _attachment(directory, raw, suffix):
     path = _guard(directory / relative)
     path.parent.mkdir(exist_ok=True)
     if path.exists():
-        if path.read_bytes() != raw:
+        if _read_private_debug_file(path) != raw:
             raise ToolError(4, 'Debug attachment content does not match its digest')
     else:
         with path.open('xb') as stream:
@@ -563,7 +590,7 @@ def export(novel, debug_session, output=None, *, require_recording=False):
                     warnings.append('Unsafe attachment reference omitted.')
                     continue
                 try:
-                    data = _guard(directory / name).read_bytes()
+                    data = _read_private_debug_file(directory / name)
                     if hashlib.sha256(data).hexdigest() != ref.get('sha256'):
                         raise ValueError()
                     attachments[name] = data
@@ -588,15 +615,23 @@ def export(novel, debug_session, output=None, *, require_recording=False):
     return {'debug_session': debug_session, 'output': str(target), 'partial': info['state'] != 'stopped', 'warnings': warnings}
 
 
+def preference(novel):
+    root, _, _ = next(_projects(novel, require_debug_path=False))
+    return {'enabled': read_debugging_preference(root)}
+
+
 def dispatch(args):
     action = args.debug_action
-    if action in ('setup', 'start'):
+    if action in ('setup', 'preference', 'start'):
         return globals()[action](args.novel)
     if action == 'status':
         return status(args.novel, args.debug_session, project_format=args.project_format)
     if action == 'record':
+        target = _guard(args.input)
+        if target.parent == Path(args.novel).absolute() and target.name.casefold() == PROJECT_CONFIG_NAME:
+            raise ToolError(2, 'Project configuration cannot be used as debug input')
         try:
-            payload = _loads(_guard(args.input).read_bytes())
+            payload = _loads(_read_private_debug_file(target))
         except (ValueError, UnicodeError, RecursionError) as error:
             raise ToolError(2, 'Debug input must be strict UTF-8 JSON') from error
         return record(args.novel, args.debug_session, payload)

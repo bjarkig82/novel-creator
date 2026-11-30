@@ -187,9 +187,16 @@ its turn whenever tools permit. There is no ordinary transcript archive, exact-m
 capture, exchange envelope, per-turn Python validator or save-before-display
 protocol. Do not copy hidden reasoning or credentials into notes.
 
-Only an explicit session-debugging request enables the optional
-[debug recorder](debugging.md), including its local working-set content capture.
-It does not change notebook authority or require capture during ordinary writing.
+At the start of ordinary writing, before creative work, follow [session
+debugging](debugging.md) and check once with
+`novel-creator debug preference --novel PATH --json`. Use its `data.enabled`
+boolean to decide whether to start local capture. Skip the check and automatic
+start for read-only help, analysis and maintenance-only passes. Honor explicit
+start and stop requests and retain only the capture UUID returned for this
+writing session. A successful stop or stop/export keeps capture off for the
+rest of the session unless the writer explicitly restarts it. If the CLI, check
+or start fails, disclose the capture gap and continue with native tools.
+Do not read private `.novel` contents into context or include them in reports.
 
 Read current files and Git status before targeted edits. If a file changed since
 it was read, reload and reconcile, preserving direct writer edits. If the change

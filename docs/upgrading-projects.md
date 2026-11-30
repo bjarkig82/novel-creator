@@ -5,6 +5,39 @@ instructions require an explicit project update as well. Keep the configured
 Python environment outside the novel and open the intended novel folder in Codex.
 Do not initialize over an existing novel or convert formats to obtain a skill.
 
+## Project-local config and automatic debugging
+
+This feature is in the development version. New notebooks and legacy novels
+created with a build that includes it start with a Git-ignored `.novel` file
+containing `DEBUGGING=false`.
+
+For an existing project, install a build that includes the feature in your
+external Novel Creator environment. For a notebook with the original
+Codex/project layout, preview and apply with `notebook update`. The
+`retro issue setup` route supports every notebook host and skill layout. Use the
+preview ID and HEAD returned by the command you ran.
+
+```text
+novel-creator notebook update --path BOOK --json
+novel-creator notebook update --path BOOK --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD --json
+
+novel-creator retro issue setup --novel BOOK --json
+novel-creator retro issue setup --novel BOOK --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD --json
+```
+
+These notebook updates leave their resource changes in the working tree. For a
+legacy novel, follow the [reviewed legacy update procedure](../workflows/getting-started.md#updating-an-existing-book)
+once a stable release containing this feature is published. The framework
+commit includes the ignore rule and installed guidance. `.novel` stays local.
+
+Reopen the project instructions in Codex or Claude Code after applying the
+update. Set `DEBUGGING=true` in `.novel` before starting your next writing
+session. The agent checks the setting when writing begins. Asking it to stop
+debugging pauses capture for the rest of that session. Other `KEY=value`
+entries can hold project settings or secrets for features that explicitly use
+them. Use one assignment per line. Novel Creator currently reads only
+`DEBUGGING` and keeps other values out of the process environment.
+
 ## Upgrade to 0.10.7
 
 Install [0.10.7](releases/0.10.7.md), published on 2026-11-26, in a Python 3.11+

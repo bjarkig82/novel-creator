@@ -115,7 +115,7 @@ def parser():
     commands = p.add_subparsers(dest="command", required=True)
     debugging = commands.add_parser('debug', description='Explicit local session diagnostics and report export')
     actions = debugging.add_subparsers(dest='debug_action', required=True)
-    for action in ('setup', 'start', 'status', 'record', 'stop', 'export'):
+    for action in ('setup', 'preference', 'start', 'status', 'record', 'stop', 'export'):
         if action == 'record':
             target = actions.add_parser(action, formatter_class=argparse.RawDescriptionHelpFormatter,
                 description='Record explicit local agent observations from strict UTF-8 JSON.',

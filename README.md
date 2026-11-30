@@ -76,6 +76,10 @@ you want to work on. You can open the Markdown files in a text editor to read
 your notes and drafts. The notebook files and Git history live in that folder.
 [More examples for drafting, revising, and reviewing](https://github.com/bjarkig82/novel-creator/blob/main/docs/writing-agents-usage.md).
 
+The development version adds a Git-ignored `.novel` file for project settings.
+Set `DEBUGGING=true` there to start local debug capture in each new writing
+session. [Project config setup and upgrade](docs/upgrading-projects.md#project-local-config-and-automatic-debugging).
+
 ## Already have a Novel Creator project?
 
 Open the existing project folder to continue. Older projects created with
