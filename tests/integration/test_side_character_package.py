@@ -14,7 +14,7 @@ from tests.verify_plugin_install import temporary_environment, run
 
 
 PROBE = r'''
-import json,sys
+import json,re,sys
 from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
@@ -29,8 +29,10 @@ from tests.release_fixtures import refreshed_character_root
 from tests.update_release_helpers import release_listing
 from tests.verify_plugin_install import run
 from tests.verify_marketplace_previous import initialize_legacy_fixture
+from tests.verify_previous_release import DEBUG_GUIDES, DEBUG_ROUTE, check_private_config, refreshed_debug_route
 import os
 env = dict(os.environ)
+AUDIO_ROUTE = rb'<!-- novel-creator:audiobook:start -->.*?<!-- novel-creator:audiobook:end -->'
 
 def git(root, *args):
     return run(['git', '-C', root, *args], cwd=area, env=env)
@@ -58,10 +60,13 @@ def check(root, legacy=False, host='codex', source='project'):
 new = area / 'new-legacy'
 legacy(sys.executable, new)
 check(new, legacy=True)
+assert len(re.findall(AUDIO_ROUTE, (new / 'AGENTS.md').read_bytes(), re.S)) == 1
 for host,source,language in [('codex','project','en'),('both','plugin','is')]:
     root = area / ('new-' + host)
     notebook.initialize(root,host=host,skill_source=source,language=language)
     check(root,host=host,source=source)
+    for name in ('AGENTS.md','CLAUDE.md') if host == 'both' else ('AGENTS.md',):
+        assert len(re.findall(AUDIO_ROUTE, (root / name).read_bytes(), re.S)) == 1
 
 for host,source,language in [('codex','project','en'),('claude','project','is'),('both','plugin','en')]:
     root = area / ('old-' + host)
@@ -77,16 +82,35 @@ for host,source,language in [('codex','project','en'),('claude','project','is'),
     before={str(p.relative_to(root)):p.read_bytes() for p in root.rglob('*') if p.is_file()}
     helper=notebook if host=='codex' else notebook_side_character
     preview=helper.update(root)['data']
+    expected = set(roots) | {'.novel-notebook/workflows/side-character.md'}
+    if source == 'project':
+        expected.add(('.agents' if host == 'codex' else '.claude') + '/skills/novel-side-character/SKILL.md')
+    if host == 'codex':
+        expected |= DEBUG_GUIDES | {
+            '.gitignore', '.novel', '.novel-notebook/workflows/retrospective.md',
+            '.novel-notebook/workflows/help.md', '.novel-notebook/workflows/character-development.md',
+            '.agents/skills/novel-character-develop/SKILL.md'}
+    changes = ({change['path'] for change in preview['changes']} if host == 'codex'
+               else set(preview['changes']))
+    assert changes == expected, preview
     assert before=={str(p.relative_to(root)):p.read_bytes() for p in root.rglob('*') if p.is_file()}
     result=helper.update(root,apply=True,preview_id=preview['preview_id'],expected_head=preview['reviewed_head'])['data']
     assert result['ready'];assert helper.update(root)['data']['already_current']
+    after={p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob('*')
+           if p.is_file() and '.git' not in p.relative_to(root).parts}
+    saved={Path(name).as_posix():raw for name,raw in before.items() if '.git' not in Path(name).parts}
+    assert {name for name in after.keys() | saved.keys() if after.get(name) != saved.get(name)} == expected
     assert (root/'.git/index').read_bytes()==index and git(root,'rev-parse','HEAD')==head
     assert (root/'writer.txt').read_bytes()==b'working'
     for name,raw in story.items():assert (root/name).read_bytes()==raw
     for name,raw in original.items():
         if host == 'codex':
-            raw = refreshed_character_root(raw, (area / 'new-codex' / name).read_bytes())
-        assert (root / name).read_bytes().startswith(raw), name
+            fresh = (area / 'new-codex' / name).read_bytes()
+            raw = refreshed_debug_route(refreshed_character_root(raw, fresh), fresh)
+            assert re.findall(DEBUG_ROUTE, after[name], re.S) == re.findall(DEBUG_ROUTE, fresh, re.S)
+            check_private_config(root, saved['.gitignore'], lambda *args: git(root, *args))
+        assert after[name].startswith(raw), name
+        assert not re.search(AUDIO_ROUTE, after[name], re.S), name
     check(root,host=host,source=source)
 
 root=area/'old-legacy'

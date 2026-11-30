@@ -17,6 +17,7 @@ from novel_creator.update_release import export_bundle
 from tests.integration import test_notebook_update as update_tests
 from tests.release_fixtures import published_wheel, refreshed_character_root
 from tests.verify_marketplace_previous import initialize_legacy_fixture
+from tests.verify_previous_release import DEBUG_GUIDES, DEBUG_ROUTE, check_private_config, refreshed_debug_route
 
 
 SKILL = '.agents/skills/novel-side-character/SKILL.md'
@@ -90,6 +91,10 @@ class SideCharacterInstall(unittest.TestCase):
                     agents = self.target / 'AGENTS.md'
                     original = agents.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', newline)
                     original += newline + b'## Writer directions' + newline + b'Keep these exact bytes.'
+                    fresh_root = (fresh / 'AGENTS.md').read_bytes()
+                    audio = re.search(rb'<!-- novel-creator:audiobook:start -->.*?<!-- novel-creator:audiobook:end -->',
+                                      fresh_root, re.S).group().replace(b'\n', newline)
+                    original += newline * 2 + audio + newline
                     agents.write_bytes(original)
                     staged = self.target / 'writer.txt'
                     staged.write_bytes(b'staged writer text')
@@ -103,12 +108,22 @@ class SideCharacterInstall(unittest.TestCase):
                     expected = {SKILL, WORKFLOW, HELP, 'AGENTS.md',
                                 '.novel-notebook/workflows/retrospective.md',
                                 '.agents/skills/novel-character-develop/SKILL.md',
-                                '.novel-notebook/workflows/character-development.md'}
+                                '.novel-notebook/workflows/character-development.md',
+                                '.gitignore', '.novel'} | DEBUG_GUIDES
                     self.assertEqual({c['path'] for c in preview['data']['changes']}, expected)
                     self.apply(preview)
-                    preserved = refreshed_character_root(original, (fresh / 'AGENTS.md').read_bytes())
-                    self.assertTrue(agents.read_bytes().startswith(preserved))
-                    for name in expected - {'AGENTS.md'}:
+                    preserved = refreshed_character_root(original, fresh_root)
+                    preserved = refreshed_debug_route(preserved.replace(b'\r\n', b'\n'), fresh_root).replace(b'\n', newline)
+                    updated = agents.read_bytes()
+                    self.assertTrue(updated.startswith(preserved))
+                    self.assertEqual(updated.count(audio), 1)
+                    self.assertEqual(re.findall(DEBUG_ROUTE, updated.replace(b'\r\n', b'\n'), re.S),
+                                     re.findall(DEBUG_ROUTE, fresh_root, re.S))
+                    check_private_config(self.target, before['.gitignore'], lambda *args: self.git(*args).decode())
+                    after = self.snapshot()
+                    self.assertEqual({name for name in before.keys() | after.keys()
+                                      if before.get(name) != after.get(name)}, expected)
+                    for name in expected - {'AGENTS.md', '.gitignore', '.novel'}:
                         self.assertEqual((self.target / name).read_bytes().replace(b'\r\n', b'\n'),
                                          (fresh / name).read_bytes().replace(b'\r\n', b'\n'), name)
                     self.assertIn(START, agents.read_bytes())
