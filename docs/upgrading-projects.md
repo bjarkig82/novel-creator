@@ -5,11 +5,47 @@ instructions require an explicit project update as well. Keep the configured
 Python environment outside the novel and open the intended novel folder in Codex.
 Do not initialize over an existing novel or convert formats to obtain a skill.
 
+## Upgrade to 0.10.8
+
+The [0.10.8 release candidate](releases/0.10.8.md) requires Python 3.11+ and
+Git 2.39+. After publication, install it in a Python environment outside the
+book. Choose the second command for audiobook support.
+
+```text
+python -m pip install --upgrade novel-creator==0.10.8
+python -m pip install --upgrade 'novel-creator[audiobook]==0.10.8'
+```
+
+**New books.** Use `novel-creator init "My Novel"` for a legacy novel or
+`novel-creator notebook init "My Novel"` for a Markdown notebook. Setup adds
+the local settings file and audiobook guidance. For a plugin-managed notebook,
+enable the matching plugin. [Marketplace setup](plugin-marketplaces.md)
+
+**Existing legacy novels.** [Audiobook setup](#chapter-audiobooks) installs the
+local routing and ignore rules. To refresh the pinned runtime and automatic
+debugging guidance, use the external 0.10.8 interpreter as `CONTROLLER`, the
+book's verified interpreter as `RUNTIME` and its folder as `BOOK`. Review the
+preview, then apply with the returned preview ID and HEAD.
+
+```text
+CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version 0.10.8 --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version 0.10.8 --expected-head REVIEWED_HEAD --json
+```
+
+The reviewed updater makes a framework commit and preserves story files and
+unrelated staging. For older projects, follow the
+[legacy recovery and update instructions](../workflows/getting-started.md#updating-an-existing-book).
+
+**Existing Markdown notebooks.** Use [audiobook setup](#chapter-audiobooks) for
+chapter narration. Apply the [reviewed notebook update](#project-local-config-and-automatic-debugging)
+for automatic debugging. This refresh leaves the changes in the working tree.
+Enable the matching plugin if the book uses plugin skills. Reopen the book and
+reread its root instructions in Codex or Claude Code after either procedure.
+
 ## Project-local config and automatic debugging
 
-This feature is in the development version. New notebooks and legacy novels
-created with a build that includes it start with a Git-ignored `.novel` file
-containing `DEBUGGING=false`.
+New notebooks and legacy novels created with the 0.10.8 candidate start with
+a Git-ignored `.novel` file containing `DEBUGGING=false`.
 
 For an existing project, install a build that includes the feature in your
 external Novel Creator environment. For a notebook with the original
@@ -35,8 +71,27 @@ update. Set `DEBUGGING=true` in `.novel` before starting your next writing
 session. The agent checks the setting when writing begins. Asking it to stop
 debugging pauses capture for the rest of that session. Other `KEY=value`
 entries can hold project settings or secrets for features that explicitly use
-them. Use one assignment per line. Novel Creator currently reads only
-`DEBUGGING` and keeps other values out of the process environment.
+them. Use one assignment per line. Audiobook generation reads
+`OPENAI_API_KEY` from the same file. Both settings stay local to the book.
+
+## Chapter audiobooks
+
+Install the `audiobook` extra from a Novel Creator build that provides it, then
+run the following command from that environment for your existing book.
+
+```text
+novel-creator audiobook setup --novel "My Novel"
+```
+
+This adds audiobook instructions for the book’s host and Git ignore rules for
+`.novel` and `audiobook/`. It works for legacy novels and Markdown notebooks,
+including plugin-managed notebooks. Reopen the book’s chat or reload its
+project instructions, then create your local `.novel` file as described in
+[chapter audiobooks](functionality.md#chapter-audiobooks). New books created by
+this build receive the instructions and ignore rules during initialization. If
+you supplied your own `AGENTS.md` when initializing a legacy book, run the same
+setup command to add audiobook routing to those instructions.
+
 
 ## Upgrade to 0.10.7
 

@@ -113,6 +113,17 @@ def parser():
     p = Parser(prog="novel-creator", epilog='Getting started: ' + guide)
     p.add_argument('--version', action='version', version='%(prog)s ' + __version__)
     commands = p.add_subparsers(dest="command", required=True)
+    audiobooks = commands.add_parser('audiobook', help='Generate MP3 narration for saved chapters')
+    audiobook_actions = audiobooks.add_subparsers(dest='audiobook_action', required=True)
+    setup_audio = audiobook_actions.add_parser('setup', help='Add audiobook guidance to an existing book')
+    generate_audio = audiobook_actions.add_parser(
+        'generate', help='Narrate selected saved chapters',
+        description='OpenAI receives the selected prose and may charge for AI-generated narration.')
+    for command in (setup_audio, generate_audio):
+        command.add_argument('--novel', required=True, action=Once)
+        command.add_argument('--json', action=SwitchOnce)
+    generate_audio.add_argument('--chapter', required=True, action='append', metavar='PATH',
+                                help='Book-relative manuscript Markdown path. Repeat for more chapters.')
     debugging = commands.add_parser('debug', description='Explicit local session diagnostics and report export')
     actions = debugging.add_subparsers(dest='debug_action', required=True)
     for action in ('setup', 'preference', 'start', 'status', 'record', 'stop', 'export'):
@@ -323,6 +334,26 @@ def main(argv=None):
 
 
 def _dispatch(args):
+    if args.command == 'audiobook':
+        if args.audiobook_action == 'setup':
+            from .audiobook_project import setup
+            data = setup(args.novel)
+            if not args.json:
+                print('Audiobook setup is ready. Reload the book’s project instructions.')
+                for path in data['changed_paths']:
+                    print(path)
+        else:
+            from .audiobook import generate
+            if not args.json:
+                print('OpenAI receives the selected prose and may charge for AI-generated narration.',
+                      file=sys.stderr)
+            data = generate(args.novel, args.chapter)
+            if not args.json:
+                for item in data['files']:
+                    print(item['path'])
+        if args.json:
+            print(json.dumps({'ok': True, 'data': data}, ensure_ascii=False, allow_nan=False))
+        return 0
     if args.command == 'retro' and args.action == 'issue':
         from .retro_issues import dispatch
         result = dispatch(args)

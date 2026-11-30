@@ -1,8 +1,9 @@
 # Marketplace setup for new notebooks
 
-The plugin manifest targets **0.10.7, published on 2026-11-26**. Use the matching
-plugin from the `v0.10.7` tag. [Release notes](releases/0.10.7.md) ·
-[Project upgrades](upgrading-projects.md#upgrade-to-0107)
+The source plugin manifest targets the **unpublished 0.10.8 candidate**.
+Candidate setup requires a matching local wheel. For published setup, use the
+plugin from the `v0.10.7` tag. [0.10.8 candidate notes](releases/0.10.8.md) ·
+[0.10.7 release notes](releases/0.10.7.md)
 
 The plugin has eighteen entries (setup and seventeen writing entries), including
 complete side-character profiles and author-approved session issue retrospectives.
@@ -94,7 +95,7 @@ marketplace archive by absolute path in a test host. Supply the corresponding
 wheel to its installed bootstrap.
 
 ```text
-python /absolute/path/to/plugin/scripts/bootstrap.py --wheel /absolute/path/to/novel_creator-0.10.7-py3-none-any.whl --novel "/path/to/My Novel"
+python /absolute/path/to/plugin/scripts/bootstrap.py --wheel /absolute/path/to/novel_creator-0.10.8-py3-none-any.whl --novel "/path/to/My Novel"
 ```
 
 Here `/absolute/path/to/plugin` is the installed plugin directory, not the

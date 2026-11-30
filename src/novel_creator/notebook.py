@@ -7,6 +7,7 @@ import subprocess
 import tomllib
 from importlib.resources import files
 
+from .audiobook_project import add_audiobook_ignore
 from .cli import ToolError
 from .project_config import (PROJECT_CONFIG_NAME, append_project_config_ignore,
                              ensure_project_config, validate_project_config)
@@ -129,7 +130,7 @@ def initialize(target, *, title=None, language='en', host='codex', skill_source=
     codex = files('novel_creator.codex').joinpath('notebook')
     default_layout = host == 'codex' and skill_source == 'project'
     hosts = ('codex', 'claude') if host == 'both' else (host,)
-    planned = {'.gitignore': append_project_config_ignore(b'.env\n.env.*\n*.key\n*.pem\n.novel-notebook/local/\n'),
+    planned = {'.gitignore': add_audiobook_ignore(b'.env\n.env.*\n*.key\n*.pem\n.novel-notebook/local/\n'),
                '.gitattributes': b'*.md text eol=lf\n'}
     for selected in hosts:
         instruction_name = 'AGENTS.md' if selected == 'codex' else 'CLAUDE.md'

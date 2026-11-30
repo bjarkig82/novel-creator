@@ -1,0 +1,229 @@
+import base64
+import builtins
+import importlib.util
+import io
+import json
+import math
+import struct
+import threading
+import unittest
+from unittest.mock import patch
+
+from novel_creator.cli import ToolError
+
+
+extras_available = all(
+    importlib.util.find_spec(name) is not None
+    for name in ("lameenc", "markdown_it", "websockets")
+)
+
+
+class RealtimeConnection:
+    def __init__(self, *, status="completed", send_audio=True):
+        self.status = status
+        self.send_audio = send_audio
+        self.events = []
+        self.requests = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def send(self, message):
+        request = json.loads(message)
+        self.requests.append(request)
+        if request["type"] == "session.update":
+            self.events.append({"type": "session.updated", "session": request["session"]})
+        else:
+            response_id = f"resp_{len(self.requests)}"
+            self.events.append({"type": "response.created", "response": {"id": response_id}})
+            if self.send_audio:
+                pcm = b"".join(
+                    struct.pack("<h", round(10000 * math.sin(sample / 20)))
+                    for sample in range(4800)
+                )
+                self.events.append({
+                    "type": "response.output_audio.delta",
+                    "response_id": response_id,
+                    "delta": base64.b64encode(pcm).decode("ascii"),
+                })
+            self.events.append({
+                "type": "response.done",
+                "response": {
+                    "id": response_id,
+                    "status": self.status,
+                    "status_details": {"error": {"message": "private raw provider data"}},
+                },
+            })
+
+    def recv(self, timeout):
+        if self.events:
+            return json.dumps(self.events.pop(0))
+        raise TimeoutError("private raw provider data")
+
+
+class AudiobookDependencyTests(unittest.TestCase):
+    def test_missing_dependencies_explain_how_to_install_extra(self):
+        from novel_creator.audiobook_audio import require_audio_dependencies
+
+        real_import = builtins.__import__
+
+        def without_markdown(name, *args, **kwargs):
+            if name == "markdown_it":
+                raise ImportError("private path from import")
+            return real_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", side_effect=without_markdown):
+            with self.assertRaises(ToolError) as caught:
+                require_audio_dependencies()
+        self.assertIn("novel-creator[audiobook]", str(caught.exception))
+        self.assertNotIn("private path", str(caught.exception))
+
+
+@unittest.skipUnless(extras_available, "Install novel-creator[audiobook] for provider tests")
+class AudiobookAudioTests(unittest.TestCase):
+    def test_extracts_prose_and_nonstructural_ids(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        markdown = """---
+chapter_id: chapter-123
+title: Private filename
+---
+# `chapter-123` — Í birtu
+
+## Við sjóinn (`scene-abc`)
+
+<!-- private planning note -->
+Þóra **sagði**: [Sjáðu þetta](https://secret.invalid/path "metadata").
+Hún hvíslaði `scene-abc` aftur.
+
+```json
+{"chapter_id":"chapter-123","title":"Private JSON metadata"}
+```
+
+> „Jæja &amp; já.“
+"""
+        self.assertEqual(prepare_text(markdown), (
+            "Í birtu\n\nVið sjóinn\n\nÞóra sagði: Sjáðu þetta. "
+            "Hún hvíslaði scene-abc aftur.\n\n„Jæja & já.“"
+        ))
+
+    def test_strips_ids_beside_headings_and_preserves_literal_fences(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        markdown = (
+            "# On the shore `chapter-harbour`\n"
+            "## Arrival\n"
+            "Scene ID: `scene-arrival`\n"
+            "Mara walked onto the beach.\n\n"
+            "```text\nA handwritten note.\n```\n"
+        )
+        self.assertEqual(
+            prepare_text(markdown),
+            "On the shore\n\nArrival\n\nMara walked onto the beach.\n\nA handwritten note.",
+        )
+
+    def test_keeps_headings_that_only_resemble_ids(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        self.assertEqual(
+            prepare_text(
+                "# Scene-setting\n"
+                "## Chapter-by-chapter notes\n"
+                "## Into the water {#water}\n"
+                "### ID: first-wave | A wave\n"
+                "#### A second wave | Scene ID: next-wave\n"
+                "ID: `arrival`\n"
+                "Mara walked onto the pier."
+            ),
+            "Scene-setting\n\nChapter-by-chapter notes\n\nInto the water\n\n"
+            "A wave\n\nA second wave\n\nMara walked onto the pier.",
+        )
+
+    def test_preserves_dialogue_and_fenced_literal_notes(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        self.assertEqual(
+            prepare_text(
+                "---\nMara: I waited.\n---\nHere, she stayed.\n\n"
+                "```yaml\nink: blue\n```\n\n"
+                "```toml\nmessage = \"Wait for me.\"\n```\n"
+            ),
+            'Mara: I waited.\n\nHere, she stayed.\n\nink: blue\n\nmessage = "Wait for me."',
+        )
+
+    def test_stalled_send_has_a_private_timeout(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        class StalledConnection(RealtimeConnection):
+            def __init__(self):
+                super().__init__()
+                self.interrupted = threading.Event()
+                self.socket = self
+
+            def shutdown(self, direction):
+                self.interrupted.set()
+
+            def send(self, message):
+                if self.interrupted.wait(0.5):
+                    raise OSError("private raw provider data")
+                raise AssertionError("send should be interrupted after its deadline")
+
+        connection = StalledConnection()
+        with (
+            patch("websockets.sync.client.connect", return_value=connection),
+            patch("novel_creator.audiobook_audio._SEND_TIMEOUT", 0.01, create=True),
+            self.assertRaisesRegex(ToolError, "timed out"),
+        ):
+            write_mp3("demo-key", "private chapter", io.BytesIO())
+
+    def test_long_chapter_is_sent_in_order_and_encoded_as_mp3(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        chapter = ("Þóra beið. Enginn kom.\n\n" * 120) + ("Ó" * 1501)
+        connection = RealtimeConnection()
+        output = io.BytesIO()
+        with patch("websockets.sync.client.connect", return_value=connection) as connect:
+            write_mp3("demo-key", chapter, output)
+
+        self.assertEqual(connect.call_args.args, (
+            "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
+        ))
+        self.assertEqual(connect.call_args.kwargs["additional_headers"], {
+            "Authorization": "Bearer demo-key",
+        })
+        self.assertEqual(connection.requests[0]["session"]["audio"]["output"], {
+            "format": {"type": "audio/pcm", "rate": 24000}, "voice": "marin",
+        })
+        responses = [request["response"] for request in connection.requests[1:]]
+        self.assertGreater(len(responses), 1)
+        self.assertTrue(all(response["conversation"] == "none" for response in responses))
+        pieces = [response["input"][0]["content"][0]["text"] for response in responses]
+        self.assertEqual("".join(pieces), chapter)
+        mp3 = output.getvalue()
+        self.assertGreater(len(mp3), 512)
+        self.assertEqual(mp3[0], 0xFF)
+        self.assertEqual(mp3[1] & 0xE0, 0xE0)
+
+    def test_rejects_empty_and_partial_provider_responses(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        for status, send_audio in (("completed", False), ("incomplete", True)):
+            with self.subTest(status=status, send_audio=send_audio):
+                connection = RealtimeConnection(status=status, send_audio=send_audio)
+                with patch("websockets.sync.client.connect", return_value=connection):
+                    with self.assertRaises(ToolError) as caught:
+                        write_mp3("demo-key", "private chapter", io.BytesIO())
+                for private in ("raw provider", "demo-key", "private chapter"):
+                    self.assertNotIn(private, str(caught.exception))
+
+    def test_scrubs_connection_failures(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        with patch("websockets.sync.client.connect", side_effect=OSError("demo-key raw error")):
+            with self.assertRaises(ToolError) as caught:
+                write_mp3("demo-key", "private chapter", io.BytesIO())
+        self.assertNotIn("demo-key", str(caught.exception))
+        self.assertNotIn("raw error", str(caught.exception))

@@ -11,6 +11,7 @@ import uuid
 
 from . import project_config, records, storage, validation
 from . import __version__
+from .audiobook_project import add_audiobook_ignore
 from .cli import ToolError
 
 
@@ -185,7 +186,7 @@ def initialize(target, original_text, *, fault=None, request=None):
                                ('.gitattributes', b'.novel-creator/** text eol=lf\nstory/exchanges/** text eol=lf\n.agents/skills/** text eol=lf\n')]:
             old = (root / name).read_bytes() if (root / name).exists() else b''
             planned[name] = _append(old, addition)
-        planned['.gitignore'] = project_config.append_project_config_ignore(planned['.gitignore'])
+        planned['.gitignore'] = add_audiobook_ignore(planned['.gitignore'])
         planned['AGENTS.md'] = ((root / 'AGENTS.md').read_bytes() if (root / 'AGENTS.md').exists()
                                 else files('novel_creator.codex').joinpath('AGENTS.production.md').read_bytes())
         shared = {'AGENTS.md': {'role': 'instructions', 'required_lines': []},

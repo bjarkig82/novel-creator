@@ -185,10 +185,14 @@ def _plan_changes(root, manifest, raw_manifest, source, source_agents, prepared,
             # Full replacement is granted only by the verified source default identity.
             identity = (checksums.get(path) if manifest.get('installation_format', 1) == 1 else
                         manifest.get('ownership', {}).get('shared', {}).get(path, {}).get('generated_default_sha256'))
-            if (old is not None and old == source_agents and identity == release.digest(old)
+            if (old is not None and source_agents is not None and identity == release.digest(source_agents)
                     and _file_identity(current)['mode'] == '100644' and committed.get(path, (None,))[0] == '100644'):
-                target[path] = prepared['agents_default']
-                shared_metadata[path]['generated_default_sha256'] = release.digest(prepared['agents_default'])
+                from .audiobook_project import updated_legacy_instructions
+
+                replacement = updated_legacy_instructions(source_agents, old, prepared['agents_default'])
+                if replacement is not None:
+                    target[path] = replacement
+                    shared_metadata[path]['generated_default_sha256'] = release.digest(prepared['agents_default'])
         else:
             missing = [line.encode() for line in RULES[path] if line.encode() not in (old or b'').splitlines()]
             if missing:

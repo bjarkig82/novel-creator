@@ -18,6 +18,7 @@ can pick up from the saved notes.
 | Create a supporting character | “Propose a profile for the night ferry operator. She knows the lighthouse keeper from school.” |
 | Turn notes into an outline | “Propose a chapter outline from my notes and flag decisions I still need to make.” |
 | Draft or revise a scene | “Draft the scene where the first letter arrives. Keep the point of view with the lighthouse keeper.” |
+| Listen to chapter drafts | “Make an audiobook of chapters 2–4.” [Audiobook setup](docs/functionality.md#chapter-audiobooks) |
 | Check continuity | “Analyze chapter two against the outline and flag contradictions. Keep your findings in chat.” |
 | Pick up where you left off | “Remind me what we decided about the letters and which questions are still open.” |
 
@@ -76,7 +77,7 @@ you want to work on. You can open the Markdown files in a text editor to read
 your notes and drafts. The notebook files and Git history live in that folder.
 [More examples for drafting, revising, and reviewing](https://github.com/bjarkig82/novel-creator/blob/main/docs/writing-agents-usage.md).
 
-The development version adds a Git-ignored `.novel` file for project settings.
+The 0.10.8 candidate adds a Git-ignored `.novel` file for project settings.
 Set `DEBUGGING=true` there to start local debug capture in each new writing
 session. [Project config setup and upgrade](docs/upgrading-projects.md#project-local-config-and-automatic-debugging).
 
@@ -99,6 +100,7 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
+- [0.10.8 release candidate](docs/releases/0.10.8.md) (unpublished)
 - [Novel Creator 0.10.7 on PyPI](https://pypi.org/project/novel-creator/0.10.7/)
 - [0.10.7 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.7.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)

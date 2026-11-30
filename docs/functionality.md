@@ -83,6 +83,38 @@ public-directory submission are deferred. Full Windows/Linux automated package
 qualification and public installations passed. Native GUI discovery,
 authenticated conversations and specialist interaction remain unverified;
 structural/install checks do not establish these behaviors.
+
+## Chapter audiobooks
+
+Ask “Make an audiobook of chapters 2–4” from the book’s chat. Novel Creator
+reads saved manuscript Markdown, including uncommitted edits, and writes one
+MP3 per selected chapter under the book’s Git-ignored `audiobook/` folder. Open
+the returned files in your media player. A new export replaces each selected
+MP3 only after the complete replacement is ready.
+
+Use a Novel Creator build that includes `audiobook` and install its optional
+`audiobook` extra in the Python environment you use for the CLI. From the source
+checkout, run `python -m pip install '.[audiobook]'`. For an existing book,
+follow [audiobook setup for existing projects](upgrading-projects.md#chapter-audiobooks).
+In the book’s root, add one `OPENAI_API_KEY=your-key-here` line to its local
+`.novel` file using your own OpenAI API key. Keep the other settings in that
+file on separate lines and keep the file Git-ignored and untracked. Generation
+sends the selected prose to OpenAI, can incur API charges, and produces
+AI-generated narration.
+
+For direct use, pass one `--chapter` per saved Markdown file under the book’s
+`manuscript/` directory.
+The following command exports `audiobook/chapters/chapter-two.mp3`.
+
+```text
+novel-creator audiobook generate --novel "My Novel" --chapter manuscript/chapters/chapter-two.md
+```
+
+Notebook chats use the manuscript index to resolve titles, numbers, and ranges.
+In legacy books, identify the saved chapter paths under `manuscript/`. If a run
+stops partway through, its result lists the completed files and identifies the
+failed chapter.
+
 ## Optional session debugging
 
 Published 0.10.0 introduced opt-in debugging for both formats. Ask “start this session
@@ -102,7 +134,7 @@ To list the notebook sessions in a mixed-format book, use `debug status --novel
 PATH --format novel-notebook --json`. The list defaults to legacy when both
 formats are present.
 
-The development version supports `DEBUGGING=true` in the project's Git-ignored
+The 0.10.8 candidate supports `DEBUGGING=true` in the project's Git-ignored
 `.novel` file. The agent checks it when writing starts and starts a fresh local
 capture each session. Explicit stop pauses automatic capture until the next
 session. The optional preference check uses the Novel Creator CLI. Notebook

@@ -1,0 +1,248 @@
+"""Exercise audiobook setup against disposable books."""
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from novel_creator.audiobook_project import book_root, guard_path, require_local_path, setup
+from novel_creator.cli import ToolError
+from novel_creator.install import initialize as initialize_legacy
+from novel_creator.notebook import initialize as initialize_notebook
+
+
+_START = b'<!-- novel-creator:audiobook:start -->'
+_END = b'<!-- novel-creator:audiobook:end -->'
+
+
+def routing(raw):
+    start = raw.index(_START)
+    end = raw.index(_END, start) + len(_END)
+    return raw[start:end]
+
+
+class AudiobookSetup(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.parent = Path(scratch.name).resolve()
+        self.root = self.parent / 'Novel'
+        config = self.parent / '.gitconfig'
+        config.write_text('[user]\nname = Audiobook Test\nemail = audio@example.invalid\n',
+                          encoding='utf-8')
+        environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        environment.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM='1')
+        self.enterContext(patch.dict(os.environ, environment, clear=True))
+        self.enterContext(patch.dict(os.environ, HOME=str(self.parent),
+                                     USERPROFILE=str(self.parent),
+                                     XDG_CONFIG_HOME=str(self.parent / 'config')))
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.root), *args])
+
+    def assert_configured(self, *instructions):
+        self.assertEqual(self.git('check-ignore', '--', '.novel', 'audiobook/part/chapter.mp3').splitlines(),
+                         [b'.novel', b'audiobook/part/chapter.mp3'])
+        for name in instructions:
+            raw = (self.root / name).read_bytes()
+            self.assertEqual(raw.count(_START), 1)
+            self.assertEqual(raw.count(_END), 1)
+            self.assertIn(b'novel-creator audiobook generate --novel PATH --chapter RELATIVE.md --json',
+                          routing(raw))
+
+    def test_new_default_notebook_has_local_rules_and_routing(self):
+        initialize_notebook(self.root)
+        self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assert_configured('AGENTS.md')
+        self.assertEqual(setup(self.root)['changed_paths'], [])
+
+    def test_new_plugin_notebook_has_same_routing_in_both_hosts(self):
+        initialize_notebook(self.root, host='both', skill_source='plugin')
+        self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assert_configured('AGENTS.md', 'CLAUDE.md')
+        self.assertEqual(routing((self.root / 'AGENTS.md').read_bytes()),
+                         routing((self.root / 'CLAUDE.md').read_bytes()))
+
+    def test_new_legacy_book_has_local_rules_and_routing(self):
+        initialize_legacy(self.root, '{"title":"Legacy"}')
+        self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assert_configured('AGENTS.md')
+        self.assertEqual(setup(self.root)['changed_paths'], [])
+
+    def test_plugin_and_legacy_retrofits_preserve_custom_bytes_and_staging(self):
+        for layout in ('plugin', 'legacy'):
+            with self.subTest(layout=layout):
+                self.root = self.parent / layout
+                if layout == 'plugin':
+                    initialize_notebook(self.root, host='both', skill_source='plugin')
+                    names = ('AGENTS.md', 'CLAUDE.md')
+                else:
+                    self.root.mkdir()
+                    (self.root / 'AGENTS.md').write_bytes(b'Custom legacy instructions\r\n')
+                    initialize_legacy(self.root, '{"title":"Legacy"}')
+                    self.assertEqual((self.root / 'AGENTS.md').read_bytes(),
+                                     b'Custom legacy instructions\r\n')
+                    names = ('AGENTS.md',)
+                (self.root / '.novel').unlink()
+                expected = {}
+                for name in names:
+                    path = self.root / name
+                    original = path.read_bytes()
+                    if _START in original:
+                        block = routing(original)
+                        original = original.replace(block + b'\n', b'')
+                    expected[name] = original + b'\r\nCustom writer rules'
+                    path.write_bytes(expected[name])
+                    path.chmod(0o640)
+                ignore = b'# Custom ignore rules\r\n/.novel\r\n!/.novel'
+                (self.root / '.gitignore').write_bytes(ignore)
+                story = self.root / 'chapter.md'
+                story.write_bytes(b'Original saved story')
+                self.git('add', '--', 'chapter.md')
+                story.write_bytes(b'Unstaged story edits')
+                index = (self.root / '.git/index').read_bytes()
+                head = self.git('rev-parse', 'HEAD')
+                changed = setup(self.root)
+                self.assertEqual(changed['novel_path'], str(self.root))
+                self.assertCountEqual(changed['changed_paths'], ('.gitignore', *names))
+                self.assert_configured(*names)
+                self.assertFalse((self.root / '.novel').exists())
+                for name in names:
+                    path = self.root / name
+                    self.assertTrue(path.read_bytes().startswith(expected[name]))
+                    if os.name != 'nt':
+                        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o640)
+                self.assertTrue((self.root / '.gitignore').read_bytes().startswith(ignore))
+                self.assertEqual(story.read_bytes(), b'Unstaged story edits')
+                self.assertEqual((self.root / '.git/index').read_bytes(), index)
+                self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+                self.assertEqual(setup(self.root)['changed_paths'], [])
+
+    def test_bad_integration_or_conflicting_marker_blocks_all_writes(self):
+        initialize_notebook(self.root, host='both', skill_source='plugin')
+        ignore = self.root / '.gitignore'
+        ignore.write_bytes(b'custom')
+        marker = self.root / '.novel-notebook/integration.json'
+        valid = marker.read_bytes()
+        marker.write_bytes(b'{"version":1,"host":"both","skill_source":"other"}')
+        with self.assertRaises(ToolError):
+            setup(self.root)
+        self.assertEqual(ignore.read_bytes(), b'custom')
+        marker.write_bytes(valid)
+        (self.root / 'CLAUDE.md').write_bytes(_START + b'\ncustom\n' + _END)
+        with self.assertRaises(ToolError):
+            setup(self.root)
+        self.assertEqual(ignore.read_bytes(), b'custom')
+
+    def test_redirected_root_and_resources_are_rejected(self):
+        initialize_notebook(self.root)
+        alias = self.parent / 'Alias'
+        try:
+            alias.symlink_to(self.root, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            self.skipTest('Disposable environment does not support symlinks')
+        with self.assertRaises(ToolError):
+            setup(alias)
+        path = self.root / 'AGENTS.md'
+        moved = self.parent / 'Outside.md'
+        path.rename(moved)
+        original = moved.read_bytes()
+        path.symlink_to(moved)
+        with self.assertRaises(ToolError):
+            setup(self.root)
+        self.assertEqual(moved.read_bytes(), original)
+        with self.assertRaises(ToolError):
+            guard_path(self.root / 'notebook/project.md/child')
+
+    def test_local_paths_require_ignores_and_are_untracked_in_head_and_index(self):
+        initialize_notebook(self.root)
+        require_local_path(self.root, '.novel')
+        require_local_path(self.root, 'audiobook/chapter.mp3')
+        with self.assertRaises(ToolError):
+            require_local_path(self.root, 'chapter.mp3')
+        key = self.root / '.novel'
+        key.write_bytes(b'placeholder')
+        self.git('add', '-f', '--', '.novel')
+        with self.assertRaises(ToolError):
+            require_local_path(self.root, '.novel')
+        self.git('commit', '-m', 'Track test placeholder')
+        self.git('rm', '--cached', '--', '.novel')
+        with self.assertRaises(ToolError):
+            require_local_path(self.root, '.novel')
+
+    def test_setup_rejects_staged_or_committed_key_before_writes(self):
+        initialize_notebook(self.root)
+        ignore = self.root / '.gitignore'
+        ignore.write_bytes(b'# Custom rules\n')
+        instructions = self.root / 'AGENTS.md'
+        original = instructions.read_bytes()
+        instructions.write_bytes(original.replace(routing(original) + b'\n', b''))
+        originals = [path.read_bytes() for path in (ignore, instructions)]
+        (self.root / '.novel').write_bytes(b'placeholder')
+        self.git('add', '-f', '--', '.novel')
+        with self.assertRaises(ToolError):
+            setup(self.root)
+        self.assertEqual(originals, [path.read_bytes() for path in (ignore, instructions)])
+        self.git('commit', '-m', 'Track placeholder')
+        self.git('rm', '--cached', '--', '.novel')
+        with self.assertRaises(ToolError):
+            setup(self.root)
+        self.assertEqual(originals, [path.read_bytes() for path in (ignore, instructions)])
+
+    def test_key_hardlink_alias_is_rejected_before_git_or_metadata_reads(self):
+        initialize_notebook(self.root)
+        project = self.root / 'notebook/project.md'
+        (self.root / '.novel').unlink()
+        try:
+            os.link(project, self.root / '.novel')
+        except (NotImplementedError, OSError):
+            self.skipTest('Disposable environment does not support hard links')
+        with (patch('subprocess.run', side_effect=AssertionError('Git was called')),
+              patch.object(Path, 'open', side_effect=AssertionError('A file was read')),
+              self.assertRaisesRegex(ToolError, 'unlinked')):
+            setup(self.root)
+
+    def test_setup_checks_the_effective_output_ignore_before_returning_ready(self):
+        initialize_notebook(self.root)
+        from novel_creator import audiobook_project
+        with patch.object(audiobook_project, '_AUDIOBOOK_IGNORE', b''):
+            (self.root / '.gitignore').write_bytes(b'/.novel\n')
+            with self.assertRaisesRegex(ToolError, 'must be Git-ignored'):
+                setup(self.root)
+
+    def test_mixed_formats_are_rejected(self):
+        initialize_notebook(self.root)
+        (self.root / '.novel-creator').mkdir()
+        with self.assertRaises(ToolError):
+            setup(self.root)
+
+    def test_empty_path_does_not_select_current_book(self):
+        initialize_notebook(self.root)
+        with patch('os.getcwd', return_value=str(self.root)), self.assertRaises(ToolError):
+            book_root('')
+
+    def test_atomic_replace_failure_leaves_completed_files_and_retries(self):
+        initialize_notebook(self.root)
+        ignored = self.root / '.gitignore'
+        ignored.write_bytes(b'# Existing rules\n')
+        instructions = self.root / 'AGENTS.md'
+        initial = instructions.read_bytes()
+        original = initial.replace(routing(initial) + b'\n', b'')
+        instructions.write_bytes(original)
+        replace = os.replace
+
+        def fail_instructions(source, destination):
+            if destination == instructions:
+                raise PermissionError('Injected replace failure')
+            replace(source, destination)
+
+        with patch('novel_creator.audiobook_project.os.replace', side_effect=fail_instructions):
+            with self.assertRaises(ToolError):
+                setup(self.root)
+        self.assertTrue(ignored.read_bytes().endswith(b'/.novel\n/audiobook/\n'))
+        self.assertEqual(instructions.read_bytes(), original)
+        self.assertFalse(list(self.root.glob('.novel-audiobook-setup-*')))
+        self.assertEqual(setup(self.root)['changed_paths'], ['AGENTS.md'])
+        self.assert_configured('AGENTS.md')

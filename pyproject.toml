@@ -16,6 +16,7 @@ Documentation = "https://github.com/bjarkig82/novel-creator/blob/main/workflows/
 
 [project.optional-dependencies]
 test = ["setuptools>=77"]
+audiobook = ["lameenc>=1.8,<2", "markdown-it-py>=3,<5", "websockets>=15,<17"]
 
 [project.scripts]
 novel-creator = "novel_creator.cli:main"

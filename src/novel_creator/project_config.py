@@ -12,6 +12,7 @@ _IGNORE = b'/.novel'
 _DEFAULT = b'DEBUGGING=false\n'
 _UNSAFE = 'Project configuration requires a regular, unlinked local file'
 _INVALID = 'Project configuration DEBUGGING must be a single bare true or false assignment'
+_INVALID_OPENAI_KEY = 'Set a single bare OPENAI_API_KEY assignment in the book’s .novel file.'
 
 
 class ProjectConfigError(ToolError):
@@ -38,7 +39,7 @@ def _file_info(path, message):
     return info
 
 
-def _read(path, message):
+def _read(path, message, *, limit=-1):
     info = _file_info(path, message)
     if info is None:
         return None
@@ -52,7 +53,13 @@ def _read(path, message):
             if (not _regular(opened) or current is None or
                     not os.path.samestat(info, opened) or not os.path.samestat(current, opened)):
                 raise ProjectConfigError(message, ref=path.name)
-            return stream.read()
+            raw = stream.read(limit)
+            after = os.fstat(stream.fileno())
+            if (opened.st_size, opened.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                raise ProjectConfigError(message, ref=path.name)
+            if limit >= 0 and len(raw) >= limit:
+                raise ProjectConfigError(message, ref=path.name)
+            return raw
     except OSError:
         raise ProjectConfigError(message, ref=path.name) from None
 
@@ -82,7 +89,7 @@ def _git(root, *args, allowed=(0,)):
     environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     environment.update(GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0',
                        GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
-                       GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1')
+                       GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='')
     try:
         result = subprocess.run(['git', '-C', str(root), '-c', 'core.fsmonitor=false', *args],
                                 env=environment, capture_output=True, timeout=15)
@@ -117,8 +124,9 @@ def validate_project_config(root: Path) -> bool:
     return exists
 
 
-def _require_ignored(root):
-    result = _git(root, 'check-ignore', '--quiet', '--no-index', '--', PROJECT_CONFIG_NAME,
+def _require_ignored(root, *, local_only=False):
+    args = ('-c', 'core.excludesFile=' + os.devnull) if local_only else ()
+    result = _git(root, *args, 'check-ignore', '--quiet', '--no-index', '--', PROJECT_CONFIG_NAME,
                   allowed=(0, 1))
     if result.returncode != 0:
         raise ProjectConfigError('Project configuration must be Git-ignored')
@@ -189,3 +197,31 @@ def read_debugging_preference(root: Path) -> bool:
             raise ProjectConfigError(_INVALID)
         enabled = result[1].lower() == 'true'
     return enabled is True
+
+
+def read_openai_api_key(root: Path) -> str:
+    """Read one bare OpenAI key assignment without interpreting other settings."""
+    if not validate_project_config(root):
+        raise ProjectConfigError(_INVALID_OPENAI_KEY)
+    _require_ignored(root, local_only=True)
+    raw = _read(root / PROJECT_CONFIG_NAME, 'The book’s .novel file could not be read safely.',
+                limit=4097)
+    if raw is None:
+        raise ProjectConfigError(_INVALID_OPENAI_KEY)
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeError:
+        raise ProjectConfigError('The book’s .novel file must contain UTF-8 text.') from None
+    key = None
+    for line in text.split('\n'):
+        line = line.removesuffix('\r').lstrip(' \t')
+        if not re.match(r'(?:export[ \t]+)?OPENAI_API_KEY(?=[^A-Za-z0-9_]|$)', line):
+            continue
+        assignment = re.fullmatch(r'OPENAI_API_KEY[ \t]*=[ \t]*(sk-[A-Za-z0-9_-]+)[ \t]*(?:#.*)?',
+                                  line)
+        if key is not None or assignment is None:
+            raise ProjectConfigError(_INVALID_OPENAI_KEY)
+        key = assignment[1]
+    if key is None:
+        raise ProjectConfigError(_INVALID_OPENAI_KEY)
+    return key

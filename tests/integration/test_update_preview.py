@@ -1,11 +1,14 @@
+import base64
 import json
 from pathlib import Path
 import tempfile
 import sys
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from novel_creator import update, storage, records, update_release
+from novel_creator.audiobook_project import setup as setup_audiobook
 from novel_creator.cli import ToolError
 from tests.helpers import git
 from tests.update_helpers import historical_book, artifact, snapshot, add_writer_work
@@ -58,6 +61,52 @@ class PreviewTests(unittest.TestCase):
                 with self.assertRaises(ToolError) as caught:
                     update.preview(book.root, transport=transport_for('0.2.0'))
                 self.assertEqual(caught.exception.affected_refs, ['.novel'])
+    def test_verified_default_audiobook_routing_survives_generated_legacy_updates(self):
+        with historical_book('0.2.0') as book:
+            manifest, raw = update._read_manifest(book.root)
+            with zipfile.ZipFile(artifact('0.2.0')[0]) as wheel:
+                inventory = {name: wheel.read(name) for name in wheel.namelist()}
+            source = update_release.bundle_inventory(inventory, legacy=True)
+            default = inventory['novel_creator/codex/AGENTS.production.md']
+            instructions = book.root / 'AGENTS.md'
+            self.assertEqual(instructions.read_bytes(), default)
+            setup_audiobook(book.root)
+            installed = instructions.read_bytes()
+            self.assertTrue(installed.startswith(default))
+            git(book.root, 'add', 'AGENTS.md', '.gitignore')
+            git(book.root, 'commit', '-m', 'Save audiobook setup')
+            target_default = b'# Updated generated instructions\n'
+            block = installed[installed.index(b'<!-- novel-creator:audiobook:start -->'):]
+            with_routing = target_default + b'\n' + block
+            prepared = {
+                'files': source, 'checksums': {path: update_release.digest(value) for path, value in source.items()},
+                'modes': dict.fromkeys(source, '100644'), 'version': '0.3.0',
+                'artifact': {'sha256': '0' * 64}, 'agents_default': target_default,
+            }
+
+            def plan(manifest, raw, source_default, target):
+                changes, updated = update._plan_changes(book.root, manifest, raw, source, source_default,
+                    dict(prepared, agents_default=target), '00000000-0000-4000-8000-000000000000')
+                replacement = next((item['after'] for item in changes if item['path'] == 'AGENTS.md'), None)
+                return (base64.b64decode(replacement) if replacement is not None else None), updated
+
+            replacement, updated = plan(manifest, raw, default, target_default)
+            self.assertEqual(replacement, with_routing)
+            self.assertEqual(updated['ownership']['shared']['AGENTS.md']['generated_default_sha256'],
+                             update_release.digest(target_default))
+            replacement, _ = plan(manifest, raw, default, with_routing)
+            self.assertEqual(replacement, with_routing)
+            instructions.write_bytes(installed + b'Custom writer instructions.\n')
+            self.assertIsNone(plan(manifest, raw, default, target_default)[0])
+            # Simulate the first plan's applied files and verify their subsequent eligibility.
+            instructions.write_bytes(with_routing)
+            raw = update_release.canonical(updated) + b'\n'
+            (book.root / update.MANIFEST).write_bytes(raw)
+            git(book.root, 'add', 'AGENTS.md', update.MANIFEST)
+            git(book.root, 'commit', '-m', 'Apply first generated default')
+            next_default = b'# Later generated instructions\n'
+            self.assertEqual(plan(updated, raw, target_default, next_default)[0],
+                             next_default + b'\n' + block)
 
     def test_unsupported_git_is_refused_before_release_lookup(self):
         from tests.update_release_helpers import FakeReleaseTransport
