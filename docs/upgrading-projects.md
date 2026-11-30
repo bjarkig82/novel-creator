@@ -7,9 +7,9 @@ Do not initialize over an existing novel or convert formats to obtain a skill.
 
 ## Upgrade to 0.10.8
 
-The [0.10.8 release candidate](releases/0.10.8.md) requires Python 3.11+ and
-Git 2.39+. After publication, install it in a Python environment outside the
-book. Choose the second command for audiobook support.
+Install [0.10.8](releases/0.10.8.md), published on 2026-11-30, in a Python
+3.11+ environment outside the book. Git 2.39+ is required. Choose the second
+command for audiobook support.
 
 ```text
 python -m pip install --upgrade novel-creator==0.10.8
@@ -44,7 +44,7 @@ reread its root instructions in Codex or Claude Code after either procedure.
 
 ## Project-local config and automatic debugging
 
-New notebooks and legacy novels created with the 0.10.8 candidate start with
+New notebooks and legacy novels created with 0.10.8 start with
 a Git-ignored `.novel` file containing `DEBUGGING=false`.
 
 For an existing project, install a build that includes the feature in your
@@ -62,9 +62,9 @@ novel-creator retro issue setup --novel BOOK --apply --preview PREVIEW_ID --expe
 ```
 
 These notebook updates leave their resource changes in the working tree. For a
-legacy novel, follow the [reviewed legacy update procedure](../workflows/getting-started.md#updating-an-existing-book)
-once a stable release containing this feature is published. The framework
-commit includes the ignore rule and installed guidance. `.novel` stays local.
+legacy novel, follow the [reviewed 0.10.8 framework update](#upgrade-to-0108).
+The framework commit includes the ignore rule and installed guidance. `.novel`
+stays local.
 
 Reopen the project instructions in Codex or Claude Code after applying the
 update. Set `DEBUGGING=true` in `.novel` before starting your next writing
@@ -76,8 +76,8 @@ them. Use one assignment per line. Audiobook generation reads
 
 ## Chapter audiobooks
 
-Install the `audiobook` extra from a Novel Creator build that provides it, then
-run the following command from that environment for your existing book.
+Install the [0.10.8 audiobook extra](#upgrade-to-0108), then run the following
+command from that environment for your existing book.
 
 ```text
 novel-creator audiobook setup --novel "My Novel"

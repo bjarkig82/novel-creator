@@ -92,10 +92,9 @@ MP3 per selected chapter under the book’s Git-ignored `audiobook/` folder. Ope
 the returned files in your media player. A new export replaces each selected
 MP3 only after the complete replacement is ready.
 
-Use a Novel Creator build that includes `audiobook` and install its optional
-`audiobook` extra in the Python environment you use for the CLI. From the source
-checkout, run `python -m pip install '.[audiobook]'`. For an existing book,
-follow [audiobook setup for existing projects](upgrading-projects.md#chapter-audiobooks).
+In the Python environment you use for the CLI, install the optional audiobook
+extra with `python -m pip install 'novel-creator[audiobook]==0.10.8'`. For an
+existing book, follow [audiobook setup for existing projects](upgrading-projects.md#chapter-audiobooks).
 In the book’s root, add one `OPENAI_API_KEY=your-key-here` line to its local
 `.novel` file using your own OpenAI API key. Keep the other settings in that
 file on separate lines and keep the file Git-ignored and untracked. Generation
@@ -134,7 +133,7 @@ To list the notebook sessions in a mixed-format book, use `debug status --novel
 PATH --format novel-notebook --json`. The list defaults to legacy when both
 formats are present.
 
-The 0.10.8 candidate supports `DEBUGGING=true` in the project's Git-ignored
+Novel Creator 0.10.8 supports `DEBUGGING=true` in the project's Git-ignored
 `.novel` file. The agent checks it when writing starts and starts a fresh local
 capture each session. Explicit stop pauses automatic capture until the next
 session. The optional preference check uses the Novel Creator CLI. Notebook

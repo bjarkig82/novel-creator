@@ -36,7 +36,7 @@ For the setup below, you'll need access to Codex, **Python 3.11 or
 newer**, and **Git 2.39 or newer** with your name and email configured. Git uses
 that identity for the local history. [Set up your Git identity](https://git-scm.com/book/en/v2/Getting-Started-First-Time-Git-Setup#_your_identity).
 
-Run the commands for your system to install Novel Creator 0.10.7 in a separate
+Run the commands for your system to install Novel Creator 0.10.8 in a separate
 Python environment and create a notebook called **My Novel**. Use a new folder
 outside any existing Git repository. Its parent folder must already exist.
 
@@ -44,7 +44,7 @@ outside any existing Git repository. Its parent folder must already exist.
 
 ```powershell
 py -3 -m venv "$env:USERPROFILE\.novel-creator-venv"
-& "$env:USERPROFILE\.novel-creator-venv\Scripts\python.exe" -m pip install novel-creator==0.10.7
+& "$env:USERPROFILE\.novel-creator-venv\Scripts\python.exe" -m pip install novel-creator==0.10.8
 & "$env:USERPROFILE\.novel-creator-venv\Scripts\novel-creator.exe" notebook init "My Novel" --path "$env:USERPROFILE\My Novel" --language en
 ```
 
@@ -52,7 +52,7 @@ py -3 -m venv "$env:USERPROFILE\.novel-creator-venv"
 
 ```bash
 python3 -m venv "$HOME/.novel-creator-venv"
-"$HOME/.novel-creator-venv/bin/python" -m pip install novel-creator==0.10.7
+"$HOME/.novel-creator-venv/bin/python" -m pip install novel-creator==0.10.8
 "$HOME/.novel-creator-venv/bin/novel-creator" notebook init "My Novel" --path "$HOME/My Novel" --language en
 ```
 
@@ -77,7 +77,7 @@ you want to work on. You can open the Markdown files in a text editor to read
 your notes and drafts. The notebook files and Git history live in that folder.
 [More examples for drafting, revising, and reviewing](https://github.com/bjarkig82/novel-creator/blob/main/docs/writing-agents-usage.md).
 
-The 0.10.8 candidate adds a Git-ignored `.novel` file for project settings.
+Novel Creator 0.10.8 adds a Git-ignored `.novel` file for project settings.
 Set `DEBUGGING=true` there to start local debug capture in each new writing
 session. [Project config setup and upgrade](docs/upgrading-projects.md#project-local-config-and-automatic-debugging).
 
@@ -88,7 +88,7 @@ Open the existing project folder to continue. Older projects created with
 
 To add newer tools to an existing notebook or legacy novel, follow the
 project-specific upgrade steps after installing the package. Each project keeps
-its own copy of its instructions. [Upgrade guide for version 0.10.7](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0107).
+its own copy of its instructions. [Upgrade guide for version 0.10.8](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0108).
 
 <a id="unreleased-session-issue-retrospectives"></a>
 
@@ -100,9 +100,8 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
-- [0.10.8 release candidate](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md) (unpublished)
-- [Novel Creator 0.10.7 on PyPI](https://pypi.org/project/novel-creator/0.10.7/)
-- [0.10.7 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.7.md)
+- [Novel Creator 0.10.8 on PyPI](https://pypi.org/project/novel-creator/0.10.8/)
+- [0.10.8 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)
 
 ## Development

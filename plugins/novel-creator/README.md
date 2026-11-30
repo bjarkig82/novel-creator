@@ -5,9 +5,10 @@ Claude Code. The 17 writing entries share creative workflows saved with the
 selected book; the setup entry creates new format-1 notebooks for both hosts.
 The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
 
-This plugin targets the unpublished 0.10.8 candidate. Use its matching local
-wheel for candidate validation. The published plugin and package are 0.10.7.
-[0.10.8 candidate notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md) ·
+This plugin targets 0.10.8, published on PyPI on 2026-11-30. Existing books
+can add audiobook routing and refresh their automatic debugging guidance
+through the project upgrade steps.
+[0.10.8 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md) ·
 [Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0108)
 
 Historical version 0.9.0 was verified published on PyPI, 2026-11-12. Its

@@ -1,9 +1,8 @@
 # Marketplace setup for new notebooks
 
-The source plugin manifest targets the **unpublished 0.10.8 candidate**.
-Candidate setup requires a matching local wheel. For published setup, use the
-plugin from the `v0.10.7` tag. [0.10.8 candidate notes](releases/0.10.8.md) ·
-[0.10.7 release notes](releases/0.10.7.md)
+The plugin manifest targets **0.10.8, published on 2026-11-30**. Use the
+plugin from the `v0.10.8` tag. [Release notes](releases/0.10.8.md) ·
+[Project upgrades](upgrading-projects.md#upgrade-to-0108)
 
 The plugin has eighteen entries (setup and seventeen writing entries), including
 complete side-character profiles and author-approved session issue retrospectives.
@@ -41,11 +40,11 @@ instructions and [supported update paths](upgrading-projects.md).
 
 ## Install the plugin
 
-For the published 0.10.7 plugin, clone the tagged marketplace to a separate
+For the published 0.10.8 plugin, clone the tagged marketplace to a separate
 folder. Use its full absolute path when adding it to either host.
 
 ```text
-git clone --depth 1 --branch v0.10.7 https://github.com/bjarkig82/novel-creator.git /absolute/path/to/marketplace
+git clone --depth 1 --branch v0.10.8 https://github.com/bjarkig82/novel-creator.git /absolute/path/to/marketplace
 ```
 
 In Codex CLI 0.163.0 the install command is `plugin add`.
@@ -67,7 +66,7 @@ plugin does not prove the matching Python package has been published.
 
 The permanent plugin name is `novel-creator` and the catalog is
 `novel-creator-marketplace`. Enable the plugin in your actual host and inspect
-its available skills. The 0.10.7 plugin contains `setup` and seventeen
+its available skills. The 0.10.8 plugin contains `setup` and seventeen
 writing entries; the six writing roles are installed in the book during setup, so the plugin inventory
 itself can report zero agents. Expected writing invocation syntax is Codex
 `$novel-creator:novel-help` and Claude Code `/novel-creator:novel-help`.
@@ -125,10 +124,10 @@ preserved while pip destination overrides are excluded. See the
 
 If the pinned version is missing from the index, report that actual failure;
 use a matching local wheel only when it is available for the intended setup.
-Install or upgrade the separate 0.10.7 package in your configured environment:
+Install or upgrade the separate 0.10.8 package in your configured environment:
 
 ```text
-python -m pip install --upgrade novel-creator==0.10.7
+python -m pip install --upgrade novel-creator==0.10.8
 ```
 
 If setup fails, preserve its partial files and follow the reported recovery
