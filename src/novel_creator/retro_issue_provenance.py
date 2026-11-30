@@ -1,4 +1,4 @@
-"""Trusted shipped workflow fingerprints (0.10.0, 0.10.1, 0.10.2, 0.10.3 and pre-feature source)."""
+"""Trusted fingerprints for refreshing shipped notebook workflows."""
 # Released 0.10.2 additions are frozen from immutable commit
 # 6259a15a73b7de93b7a0388feb90c451c6cf36b6; see
 # tests/fixtures/session-guidance-0.10.2/README.md for source provenance.
@@ -9,6 +9,36 @@ KNOWN = {
     'debugging.md': frozenset(['150d8aa8c008b2a9b0dfa8962a7fca0410c9f8cdca06c81ab8e1463f77cd3859', '23b8ada16221ce4f08532529a79dcf6c705c436767e17855d5507f080db87388', '082637983c394396bd0448b314c1892dabce7ccdb3f3a3af140ad377ace1cad2', 'bb416e58740a67828cc3de7106ed670fc240d9d0e8caaf452dce0339cf72a1bb', 'e0720957f6296e9bbf58b8d0adedc531eb5bbd12feec00ef73605a52dfbf6ade', 'f75990d434e77809839a951dc30d2fa6d3ac16e56f6b016888f00c2d5f8a3009']),
     'help.md': frozenset(['03e1988259f6617a685bfb981bf1adecbad1e0c50891df6c4bd6a27df03a8243', '97878836cf0f0cde39d4298cb5b8b8f2b5a3929b27a31d719cec0fa768f96423', 'a7b5bdd11509c04cd4cccceb997fed23d74ed9a8d66633cbbc051c237b6e55d7', 'c12d5a57442d484573efc80de8171e87821baaa41520a7a418828b0e5903e866', 'd6542c65dbe401eeeb539019f7f75c181205f53323cf71a7efeef07ae9f6439a', 'e67b0995b540301e3200ad8d121dc60209d81bf3499399e97ee8c9e4d426d00f']),
 }
+
+# Earlier conversation guides from hash-verified public PyPI wheels.
+# Installed guides are identical across English and Icelandic within each layout.
+KNOWN['conversation.md'] |= frozenset({
+    '40cfd7d8bf4b2cec8bbfd03ba91dcdea4ddeb0f9c35efe97ce81209752c0953e',  # 0.4.0
+    'a22b7ccb25482a1af5d98887e8675bfbe9140f76c91f67441614eeb32f237409',  # 0.5.0
+    '31b0ef7cc4f03a9e059733101d388c5ae3622801577951d557143ee1186e70f9',  # 0.6.0
+    '0c2e6c1ff9532ebf8d20f9ac8d2a09ef4281af671fd44993abae5caeff357435',  # 0.7.0–0.8.0 Codex/project
+    'baf2ebcb94b5ac165f0ce13c4f73b759d55b0bbb94bff1fac4a8cb938b1e1451',  # 0.8.0 Codex/plugin
+    '696390fcf99afdfa50d1543c76f9e9f49e8870572ecfd792e65b29351ded1a3e',  # 0.8.0 Claude/project
+    '5e7f3223a37a04f41a188b9f60fdf396ae514abfb7716067d0c965efcebf5d5c',  # 0.8.0 Claude/plugin
+    'fdf5b9a436681a6067b7f4696e888825adff986a75074a43896ca7a60c457a47',  # 0.8.0 Both/project
+    '49db561bfe6369697d072284c977928b9050dca26c73ebd7e8ed585925ec8fc9',  # 0.8.0 Both/plugin
+    'ddc069bbcc25162775366f0b45599a2cea6347464483c848e2905905981136ce',  # 0.9.0 Codex/project
+    'd96e5bbcc877dbc547af89b375244725f30411ed01613a3eb96ae16347d4d9c7',  # 0.9.0 Codex/plugin
+    'e66862c70ce4a4c6d25c0110b3cc853beba7f4c9bff7a87a1bd06e776a83f112',  # 0.9.0 Claude/project
+    '77446b717b655cdd3f4c128124152104850d42c1223a92cbd4011464471ffb28',  # 0.9.0 Claude/plugin
+    '7547531bc718d08a49a6df1beb293c828f7f5a92740951424e85f4772b7291bf',  # 0.9.0 Both/project
+    'b561d6ef4be5ee55a10a71baea36846a7a32de231092d95945142c1cfa40a07a',  # 0.9.0 Both/plugin
+})
+
+# Published 0.8.0 help guide rendered by the same hash-verified wheel.
+KNOWN['help.md'] |= frozenset({
+    '6fb17350dcf24828279d1ab7417fb05fc6cba4df2dd7cede83ab0ff5279908e0',  # Codex/project
+    'ba5feaf0262c51b3a198fe7ddecd00c46476cdb337a6ca1276dec6136c383f62',  # Codex/plugin
+    '6444dfac74fbe9f7bfa94afe90180d4582f318ae33357a939301364f87561c2a',  # Claude/project
+    'fe73c513f5b10487f158db974463b391a757fe260146185cfc1f0c7e0a501294',  # Claude/plugin
+    'c8813c4a2305064a56210ec5ad7434e9e03cf9b72042b370bd9d5db25e41f199',  # Both/project
+    'b22830bebbd0e0f46b53f17a3032e49b83027359f95a3c91d3e54d0586df8112',  # Both/plugin
+})
 
 # Exact released 0.10.4 notebook resources from 3a6807c, rendered for each host/skill source.
 KNOWN['debugging.md'] |= frozenset({'4fbfa3bab213d418ab46f668da24b7fe203e6637739e9e7f1f49eb82a8a65e44'})

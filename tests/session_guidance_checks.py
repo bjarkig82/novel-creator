@@ -6,8 +6,10 @@ import re
 
 try:
     from tests.verify_plugin_install import require, run, snapshot
+    from tests.verify_previous_release import check_private_config, refreshed_debug_route
 except ModuleNotFoundError:
     from verify_plugin_install import require, run, snapshot
+    from verify_previous_release import check_private_config, refreshed_debug_route
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDES = ('conversation.md', 'character-development.md', 'debugging.md', 'agents.md',
@@ -51,6 +53,8 @@ def prepare_retro(python, book, expected, env, *, host, source, expected_changes
     run(['git', '-C', book, 'add', '--', staged.name], env=env, cwd=book.parent)
     staged.write_bytes(b'Unstaged before prerequisite\n')
     before = snapshot(book)
+    original_ignore = (book / '.gitignore').read_bytes()
+    new_private_config = (expected / '.novel').is_file() and '.novel' not in before
     index = (book / '.git/index').read_bytes()
     head = run(['git', '-C', book, 'rev-parse', 'HEAD'], env=env, cwd=book.parent)
     command = [python, '-I', '-B', '-m', 'novel_creator', 'retro', 'issue', 'setup', '--novel', book]
@@ -107,6 +111,13 @@ def prepare_retro(python, book, expected, env, *, host, source, expected_changes
     after = snapshot(book)
     allowed = set(roots) | feature_paths(host, source, 'retrospective') | {
         '.novel-notebook/workflows/' + name + '.md' for name in ('help', 'conversation', 'debugging')}
+    if new_private_config:
+        allowed |= {'.gitignore', '.novel'}
+
+        def git(*arguments):
+            return run(['git', '-C', book, *arguments], env=env, cwd=book.parent)
+
+        check_private_config(book, original_ignore, git)
     changed = {n for n in before.keys() | after.keys() if before.get(n) != after.get(n)}
     if expected_changes is not None:
         require(changed == expected_changes, 'Unexpected issue-setup changes: ' + str(sorted(changed)))
@@ -115,10 +126,13 @@ def prepare_retro(python, book, expected, env, *, host, source, expected_changes
     pattern = rb'<!-- novel-creator:issue-retro:start -->.*?<!-- novel-creator:issue-retro:end -->'
     for name in roots:
         original = root_bytes[name]
+        fresh_root = (expected / name).read_bytes()
+        if new_private_config:
+            original = refreshed_debug_route(original, fresh_root)
         old_block = re.search(pattern, original, re.S)
         updated = (book / name).read_bytes()
         if old_block:
-            fresh = re.search(pattern, (expected / name).read_bytes(), re.S)
+            fresh = re.search(pattern, fresh_root, re.S)
             require(fresh is not None, 'New notebook lacks issue routing')
             require(updated == original.replace(old_block.group(), fresh.group(), 1),
                     'Issue setup changed bytes outside the managed retrospective routing')

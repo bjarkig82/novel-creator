@@ -15,6 +15,45 @@ SOURCE_FILENAME = 'novel_creator-0.7.1-py3-none-any.whl'
 SOURCE_SHA256 = 'cbbd487cee102003160f1966b5748efac73ac9733532744b015abb1f9e6393ba'
 CLARIFY_PATHS = ('.agents/skills/novel-clarify/SKILL.md',
                  '.novel-notebook/workflows/clarify.md')
+DEBUG_GUIDES = {'.novel-notebook/workflows/debugging.md',
+                '.novel-notebook/workflows/conversation.md'}
+DEBUG_ROUTE = rb'<!-- novel-creator:debugging:start -->.*?<!-- novel-creator:debugging:end -->'
+OLD_DEBUG_ROUTE = (
+    b'On an explicit request to start debugging or export a debug report, follow\n'
+    b'[session debugging](.novel-notebook/workflows/debugging.md). Debugging is off\n'
+    b'unless explicitly started for this writing session; ordinary writing needs no\n'
+    b'debug recorder or Python runtime.')
+
+
+def adds_private_config(version):
+    return tuple(map(int, version.split('.'))) >= (0, 10, 8)
+
+
+def expected_notebook_ignore(original):
+    """Exact addition for the frozen public fixtures' shipped ignore files."""
+    assert original.endswith(b'\n') and b'/.novel' not in original.splitlines()
+    debug_rule = b'.novel-notebook/local/'
+    if debug_rule not in original.splitlines():
+        original += debug_rule + b'\n'
+    return original + b'/.novel\n'
+
+
+def check_private_config(root, original_ignore, git):
+    assert (root / '.gitignore').read_bytes() == expected_notebook_ignore(original_ignore)
+    check_ignored_default_config(root, git)
+
+
+def check_ignored_default_config(root, git):
+    assert (root / '.novel').read_bytes() == b'DEBUGGING=false\n'
+    assert git('check-ignore', '--', '.novel').strip() == '.novel'
+    assert not git('ls-files', '--', '.novel')
+    assert not git('ls-tree', '--name-only', 'HEAD', '--', '.novel')
+
+
+def refreshed_debug_route(original, fresh):
+    route = re.search(DEBUG_ROUTE, fresh, re.S)
+    assert route is not None and original.count(OLD_DEBUG_ROUTE) == 1
+    return original.replace(OLD_DEBUG_ROUTE, route.group(), 1)
 
 
 def applies(version):
@@ -74,6 +113,8 @@ def notebook_resource_paths(version, before):
         workflows.append('side-character')
         if '.novel-notebook/workflows/retrospective.md' not in before:
             workflows.append('retrospective')
+    if adds_private_config(version):
+        workflows += ['conversation', 'debugging']
     return {
         **{f'.agents/skills/novel-{name}/SKILL.md':
            f'novel_creator/codex/notebook/skills/novel-{name}/SKILL.md' for name in skills},
@@ -95,11 +136,15 @@ def check_notebook_delivery(root, before, expected, agents):
         sections.append(rb'^## Character development\n.*?(?=^## |^<!-- novel-creator:[^\n]+ -->$|\Z)')
     if '.novel-notebook/workflows/side-character.md' in expected:
         sections.append(rb'<!-- novel-creator:side-character:start -->\n.*?\n<!-- novel-creator:side-character:end -->')
+    if '.novel' in expected:
+        sections.append(DEBUG_ROUTE)
     for pattern in sections:
         section = re.search(pattern, agents, re.M | re.S)
         assert section is not None, pattern
         assert routing.count(section.group().rstrip()) == 1, pattern
     for name in (*expected, 'AGENTS.md'):
+        if not name.endswith('.md'):
+            continue
         for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', after[name].decode()):
             if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', link):
                 continue
@@ -205,12 +250,17 @@ assert initialize(sys.argv[2], title='Published notebook', language=sys.argv[3])
                  cwd=scratch, env=env)).items()}
         agents = installed.pop('AGENTS.md')
         expected = installed
+        if adds_private_config(current_version):
+            expected['.gitignore'] = expected_notebook_ignore(before['.gitignore'])
+            expected['.novel'] = b'DEBUGGING=false\n'
         assert all(before[path].replace(b'\r\n', b'\n') != expected[path] for path in CLARIFY_PATHS)
         preview = json.loads(_run([console, 'notebook', 'update', '--path', root, '--json'],
                                   cwd=scratch, env=env))['data']
         assert _snapshot(root) == before
         expected_changes = {name: 'replace' if name in before else 'add' for name in expected}
         expected_changes['AGENTS.md'] = 'append'
+        if adds_private_config(current_version):
+            expected_changes['.novel'] = 'create local'
         assert len(preview['changes']) == len(expected_changes), preview
         assert {item['path']: item['action'] for item in preview['changes']} == expected_changes, preview
         result = json.loads(_run([console, 'notebook', 'update', '--path', root, '--apply',
@@ -220,6 +270,8 @@ assert initialize(sys.argv[2], title='Published notebook', language=sys.argv[3])
         assert git('rev-parse', 'HEAD') == head and git('ls-files', '--stage', '-z') == index
         assert (root / '.git/index').read_bytes() == raw_index
         check_notebook_delivery(root, before, expected, agents)
+        if adds_private_config(current_version):
+            check_private_config(root, before['.gitignore'], git)
         after = _snapshot(root)
         workflow = after[CLARIFY_PATHS[1]].decode()
         assert '2–4' in workflow and '**Custom — type your own answer**' in workflow
@@ -243,6 +295,8 @@ from tests import update_helpers
 from tests.verify_update import installed_matrix
 from contextlib import contextmanager
 from novel_creator.install import bundle_files
+from novel_creator.storage import git
+from tests.verify_previous_release import adds_private_config, check_ignored_default_config
 SOURCE_WHEELS['0.7.1'] = (sys.argv[2], sys.argv[5])
 historical_book = update_helpers.historical_book
 @contextmanager
@@ -253,6 +307,9 @@ def checked_book(*args, **kwargs):
   for relative in ('.agents/skills/novel-clarify/SKILL.md', '.novel-creator/workflows/clarify.md'):
    assert (book.root / relative).read_bytes().replace(b'\\r\\n', b'\\n') == expected[relative].replace(b'\\r\\n', b'\\n')
   assert b'Custom' in (book.root / '.novel-creator/workflows/clarify.md').read_bytes()
+  if adds_private_config(sys.argv[4]):
+   assert b'/.novel' in (book.root / '.gitignore').read_bytes().splitlines()
+   check_ignored_default_config(book.root, lambda *args: git(book.root, *args).decode())
 update_helpers.historical_book = checked_book
 result = installed_matrix([sys.argv[2]], sys.argv[3])
 assert all(Path(module.__file__).resolve().is_relative_to(Path(sys.prefix))

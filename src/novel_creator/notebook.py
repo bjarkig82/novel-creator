@@ -207,12 +207,6 @@ _CLARIFY_ORIGINALS = {
     '.novel-notebook/workflows/clarify.md':
         '7a0b29f981ff25dbd835c9ebde8ef4a1ceb2a18ca9f1dc8b1a69c74cb66f5d93',
 }
-# Original Help snapshot verified in the public 0.8.0 wheel; refreshing its
-# catalog adds the new entry while customized copies remain protected.
-_CLARIFY_ORIGINALS['.novel-notebook/workflows/help.md'] = (
-    '6fb17350dcf24828279d1ab7417fb05fc6cba4df2dd7cede83ab0ff5279908e0',
-    # Identical LF-normalized Help in the frozen public 0.10.0/0.10.1 wheels.
-    'c12d5a57442d484573efc80de8171e87821baaa41520a7a418828b0e5903e866')
 # Identical character-development snapshots in public 0.9.0 and 0.10.0
 # (wheel identities are frozen by tests/verify_marketplace_previous.py).
 # Preserve the focused updater's old journeys without refreshing other guides.
@@ -298,10 +292,12 @@ _OLD_DEBUG_POINTER = (b'<!-- novel-creator-debug:start -->\n## Optional session 
 def _append_debug_ignore(raw):
     """Keep the debug directory ignored while retaining all original ignore bytes."""
     local_rule = b'.novel-notebook/local/'
+    # These anchored rules address other root entries and cannot override local_rule.
+    unrelated_rules = (b'/.novel', b'!/.novel', b'/audiobook/')
     rules = raw.removeprefix(b'\xef\xbb\xbf').split(b'\n')
     for line in reversed(rules):
         line = line.removesuffix(b'\r').rstrip(b' ')
-        if not line or line.startswith(b'#') or line in (b'/.novel', b'!/.novel'):
+        if not line or line.startswith(b'#') or line in unrelated_rules:
             continue
         if line == local_rule:
             return raw

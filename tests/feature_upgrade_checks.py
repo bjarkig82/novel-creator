@@ -8,9 +8,13 @@ from types import SimpleNamespace
 try:
     from tests.verify_plugin_install import require, run, snapshot
     from tests.session_guidance_checks import check_links
+    from tests.verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
+                                               check_private_config, refreshed_debug_route)
 except ModuleNotFoundError:
     from verify_plugin_install import require, run, snapshot
     from session_guidance_checks import check_links
+    from verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
+                                         check_private_config, refreshed_debug_route)
 
 
 def feature_paths(host, source, feature):
@@ -33,12 +37,18 @@ def check_features(book, expected, *, host, source):
         require((book / name).read_bytes().replace(b'\r\n', b'\n') ==
                 (expected / name).read_bytes().replace(b'\r\n', b'\n'), 'Wrong feature bytes: ' + name)
     for name in roots:
+        actual_root = (book / name).read_bytes()
+        fresh_root = (expected / name).read_bytes()
         for marker in ('side-character', 'issue-retro'):
             pattern = ('<!-- novel-creator:' + marker + ':start -->.*?<!-- novel-creator:' + marker + ':end -->').encode()
-            actual = re.search(pattern, (book / name).read_bytes(), re.S)
-            fresh = re.search(pattern, (expected / name).read_bytes(), re.S)
+            actual = re.search(pattern, actual_root, re.S)
+            fresh = re.search(pattern, fresh_root, re.S)
             require(actual is not None and fresh is not None and actual.group() == fresh.group(),
                     'Wrong feature routing: ' + name + ' / ' + marker)
+        fresh_debug = re.findall(DEBUG_ROUTE, fresh_root, re.S)
+        if fresh_debug:
+            require(len(fresh_debug) == 1 and re.findall(DEBUG_ROUTE, actual_root, re.S) == fresh_debug,
+                    'Wrong automatic debugging route: ' + name)
     workflow = (book / '.novel-notebook/workflows/side-character.md').read_bytes()
     require(b'chat-only' in workflow and b'approval' in workflow.lower(), 'Draft boundary missing')
     retro = (book / '.novel-notebook/workflows/retrospective.md').read_bytes()
@@ -60,6 +70,7 @@ def exercise(python, book, expected, env, *, host, source, default=False):
     from packaging.version import Version
     from novel_creator import __version__, notebook, notebook_side_character, retro_issue_setup
     refresh_character = default and Version(__version__) >= Version('0.10.6')
+    refresh_debugging = adds_private_config(__version__)
     from novel_creator.cli import ToolError
     roots = ('AGENTS.md', 'CLAUDE.md') if host == 'both' else (
         'AGENTS.md' if host == 'codex' else 'CLAUDE.md',)
@@ -101,6 +112,7 @@ def exercise(python, book, expected, env, *, host, source, default=False):
             ('side-character', side, '.novel-notebook/workflows/side-character.md'),
             ('retrospective', retro, '.novel-notebook/workflows/conversation.md')):
         state = snapshot(book)
+        original_ignore = (book / '.gitignore').read_bytes()
         review = helper()
         require(snapshot(book) == state, 'Feature preview changed files')
         path = book / resource
@@ -147,6 +159,8 @@ def exercise(python, book, expected, env, *, host, source, default=False):
             # Default setup refreshes help and adds the absent retro prerequisite.
             expected_paths |= {'.novel-notebook/workflows/retrospective.md',
                                '.novel-notebook/workflows/help.md'}
+            if refresh_debugging:
+                expected_paths |= DEBUG_GUIDES
             if refresh_character:
                 character_paths = {'.novel-notebook/workflows/character-development.md',
                                    '.agents/skills/novel-character-develop/SKILL.md'}
@@ -156,12 +170,21 @@ def exercise(python, book, expected, env, *, host, source, default=False):
                             (expected / path).read_bytes().replace(b'\r\n', b'\n'),
                             'Wrong refreshed character resource: ' + path)
         if name == 'retrospective':
-            expected_paths |= {'.gitignore', '.novel-notebook/workflows/conversation.md',
+            expected_paths |= {'.novel-notebook/workflows/conversation.md',
                                '.novel-notebook/workflows/help.md', '.novel-notebook/workflows/debugging.md'}
+            if not refresh_debugging:
+                expected_paths.add('.gitignore')
             # Compare only this explicit feature inventory with fresh installed
             # rendering; never derive an allowlist from the update's output.
             fresh = snapshot(expected)
             expected_paths = {p for p in expected_paths if state.get(p) != fresh.get(p)}
+        if refresh_debugging and (default or name == 'retrospective') and '.novel' not in state:
+            expected_paths |= {'.gitignore', '.novel'}
+
+            def git(*arguments):
+                return run(['git', '-C', book, *arguments], env=env, cwd=book.parent)
+
+            check_private_config(book, original_ignore, git)
         require(changed == expected_paths, 'Unexpected ' + name + ' delivery: ' + str(sorted(changed)))
         current = helper()
         require(current['already_current'], 'Feature retry did not report current')
@@ -174,6 +197,8 @@ def exercise(python, book, expected, env, *, host, source, default=False):
     for name in roots:
         # Only the exact shipped obsolete paragraph is replaced by retro setup.
         preserved = root_bytes[name].replace(OLD_ROOT.encode(), b'')
+        if refresh_debugging:
+            preserved = refreshed_debug_route(preserved, (expected / name).read_bytes())
         if refresh_character:
             pattern = rb'^## Character development\r?\n.*?(?=^## |^<!-- novel-creator:|\Z)'
             old = re.search(pattern, preserved, re.M | re.S).group().rstrip(b'\r\n')

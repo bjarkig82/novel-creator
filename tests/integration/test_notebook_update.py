@@ -11,6 +11,7 @@ import zipfile
 from unittest.mock import patch
 
 from novel_creator import notebook
+from novel_creator.audiobook_project import setup as setup_audiobook
 from novel_creator.cli import ToolError, main
 from tests.integration import test_notebook_init as notebook_init_tests
 from tests.release_fixtures import published_wheel
@@ -283,6 +284,26 @@ class NotebookUpdate(unittest.TestCase):
         self.assertTrue(self.apply()['data']['ready'])
         self.assertEqual(self.snapshot(), before)
 
+    def test_audiobook_ignore_preserves_debug_rule_and_its_override_order(self):
+        self.initialize()
+        ignore = self.target / '.gitignore'
+        original = ignore.read_bytes()
+        ignore.write_bytes(original.replace(b'/audiobook/\n', b''))
+        self.assertIn('.gitignore', setup_audiobook(self.target)['changed_paths'])
+        self.assertEqual(ignore.read_bytes(), original)
+        self.assertTrue(notebook.update(self.target)['data']['already_current'])
+
+        negated = original.replace(b'/audiobook/\n', b'!/.novel-notebook/local/\n/audiobook/\n')
+        ignore.write_bytes(negated)
+        preview = notebook.update(self.target)
+        self.assertEqual(preview['data']['changes'], [{'path': '.gitignore', 'action': 'replace'}])
+        self.apply(preview)
+        self.assertTrue(ignore.read_bytes().startswith(negated))
+        self.assertEqual(self.git('check-ignore', '--', '.novel', '.novel-notebook/local/debug/events.jsonl',
+                                  'audiobook/chapter.mp3').splitlines(),
+                         [b'.novel', b'.novel-notebook/local/debug/events.jsonl', b'audiobook/chapter.mp3'])
+        self.assertTrue(notebook.update(self.target)['data']['already_current'])
+
     def published_clarification(self, *, language='en', newline=b'\n'):
         self.initialize(language=language)
         for relative, original in PUBLISHED_CLARIFY.items():
@@ -553,12 +574,20 @@ class NotebookUpdate(unittest.TestCase):
 
     def test_custom_resource_conflicts_stop_before_any_write(self):
         self.old_notebook()
-        custom = self.target / '.novel-notebook/workflows/analyze.md'
-        custom.write_bytes(b'Customized writer analysis instructions\n')
-        before = self.snapshot()
-        with self.assertRaisesRegex(ToolError, 'Customized notebook resource'):
-            notebook.update(self.target)
-        self.assertEqual(self.snapshot(), before)
+        for name in ('analyze.md', 'conversation.md', 'debugging.md'):
+            with self.subTest(name=name):
+                relative = '.novel-notebook/workflows/' + name
+                custom = self.target / relative
+                original = custom.read_bytes() if custom.exists() else None
+                custom.write_bytes((original or b'') + b'\nCustomized writer instructions.\n')
+                before = self.snapshot()
+                with self.assertRaisesRegex(ToolError, re.escape('Customized notebook resource would be overwritten: ' + relative)):
+                    notebook.update(self.target)
+                self.assertEqual(self.snapshot(), before)
+                if original is None:
+                    custom.unlink()
+                else:
+                    custom.write_bytes(original)
 
     def test_stale_content_or_head_preview_is_refused_without_resource_writes(self):
         self.old_notebook()

@@ -17,9 +17,11 @@ from packaging.version import Version
 
 try:
     from tests.verify_plugin_install import bootstrap, require, run, snapshot, temporary_environment, write_report
-    from tests.verify_previous_release import check_target_inventory
+    from tests.verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
+                                               check_private_config, check_target_inventory)
 except ModuleNotFoundError:
-    from verify_previous_release import check_target_inventory
+    from verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
+                                         check_private_config, check_target_inventory)
     from verify_plugin_install import bootstrap, require, run, snapshot, temporary_environment, write_report
 
 
@@ -65,16 +67,23 @@ def default_update_inventory(target_version, source_version, before):
         relative = '.novel-notebook/workflows/retrospective.md'
         if relative not in before:
             changed.add(relative)
+    if adds_private_config(target_version):
+        changed |= DEBUG_GUIDES | {'.gitignore', '.novel'}
     return changed
 
 
-def check_default_delivery(book, expected, changed):
+def check_default_delivery(book, expected, changed, *, original_ignore=None, git=None):
     """Verify actual changed resource bytes and bounded new feature routing."""
-    for name in changed - {'AGENTS.md'}:
+    for name in changed - {'AGENTS.md', '.gitignore', '.novel'}:
         require((book / name).read_bytes().replace(b'\r\n', b'\n') ==
                 (expected / name).read_bytes().replace(b'\r\n', b'\n'),
                 'Wrong default-update resource bytes: ' + name)
     root = (book / 'AGENTS.md').read_bytes()
+    if '.novel' in changed:
+        check_private_config(book, original_ignore, git)
+        actual = re.findall(DEBUG_ROUTE, root.replace(b'\r\n', b'\n'), re.S)
+        fresh = re.findall(DEBUG_ROUTE, (expected / 'AGENTS.md').read_bytes().replace(b'\r\n', b'\n'), re.S)
+        require(len(fresh) == 1 and actual == fresh, 'Wrong automatic debugging route')
     if '.agents/skills/novel-character-develop/SKILL.md' in changed:
         pattern = rb'^## Character development\n.*?(?=^## |^<!-- novel-creator:|\Z)'
         actual = re.search(pattern, root.replace(b'\r\n', b'\n'), re.M | re.S)
@@ -206,6 +215,11 @@ def verify(*, plugin, wheel, previous=None, source_version=PREVIOUS_VERSION, sdi
             run(['git', '-C', book, 'add', 'writer-staging.txt'], env=env, cwd=scratch)
             staged.write_text('Unstaged version\n', encoding='utf-8')
             before = snapshot(book)
+            original_ignore = (book / '.gitignore').read_bytes()
+
+            def git(*arguments):
+                return run(['git', '-C', book, *arguments], env=env, cwd=scratch)
+
             head = run(['git', '-C', book, 'rev-parse', 'HEAD'], env=env, cwd=scratch)
             index = (book / '.git/index').read_bytes()
             command = [python, '-I', '-m', 'novel_creator', 'notebook', 'update', '--path', book]
@@ -224,7 +238,7 @@ def verify(*, plugin, wheel, previous=None, source_version=PREVIOUS_VERSION, sdi
             expected = scratch / ('New ' + book.name)
             run([python, '-I', '-B', '-m', 'novel_creator', 'notebook', 'init', expected.name,
                  '--path', expected, '--language', language, '--json'], env=env, cwd=scratch)
-            check_default_delivery(book, expected, changed)
+            check_default_delivery(book, expected, changed, original_ignore=original_ignore, git=git)
             require(b'## Character development' in (book / 'AGENTS.md').read_bytes(),
                     'Character-development routing missing')
             require(b'chat-only' in (book / '.novel-notebook/workflows/character-development.md').read_bytes(),
@@ -323,6 +337,8 @@ def verify_session_upgrade(python, old_product, old_cli, scratch, env, *, source
                             '.novel-notebook/workflows/' + name + '.md' for name in ('help', 'debugging')}
                         changed_paths |= {'AGENTS.md', 'CLAUDE.md'} if host == 'both' else {
                             'AGENTS.md' if host == 'codex' else 'CLAUDE.md'}
+                    if adds_private_config(target):
+                        changed_paths |= {'.gitignore', '.novel'}
                     prepare_retro(python, book, expected, env, host=host, source=source,
                                   expected_changes=changed_paths)
                     guide = (book / '.novel-notebook/workflows/conversation.md').read_bytes()
@@ -341,6 +357,11 @@ def verify_session_upgrade(python, old_product, old_cli, scratch, env, *, source
                     continue
                 if not cases and source_version == '0.10.0':
                     before = snapshot(book)
+                    original_ignore = (book / '.gitignore').read_bytes()
+
+                    def git(*arguments):
+                        return run(['git', '-C', book, *arguments], env=env, cwd=scratch)
+
                     old_probe = ('import sys;sys.path.insert(0,sys.argv.pop(1));exec(' +
                                  repr(procedure()) + ')')
                     run([python, '-I', '-B', '-c', old_probe, old_product, 'preview'],
@@ -359,7 +380,7 @@ def verify_session_upgrade(python, old_product, old_cli, scratch, env, *, source
                     changed = {n for n in before.keys() | after.keys() if before.get(n) != after.get(n)}
                     require(changed == default_update_inventory(target, '0.10.0', before),
                             f'Focused updater changed unexpected guidance: {sorted(changed)}')
-                    check_default_delivery(book, expected, changed)
+                    check_default_delivery(book, expected, changed, original_ignore=original_ignore, git=git)
                     repeated = json.loads(run([*focused, '--json'], env=env, cwd=scratch))['data']
                     require(repeated['already_current'], 'Focused update retry failed')
                 check_links(expected)
@@ -450,6 +471,8 @@ assert novel_creator.__version__ == sys.argv[4]
 sys.path.append(sys.argv[1])
 from tests import update_helpers
 from tests.verify_update import installed_matrix
+from tests.verify_previous_release import adds_private_config, check_ignored_default_config
+from novel_creator.storage import git
 update_helpers.SOURCE_WHEELS[sys.argv[6]] = (sys.argv[2], sys.argv[5])
 original = update_helpers.historical_book
 @contextmanager
@@ -459,6 +482,9 @@ def checked_book(*args, **kwargs):
   pinned = book.root / '.novel-creator/src/novel_creator/debug.py'
   assert pinned.is_file()
   assert (book.root / '.novel-creator/workflows/debugging.md').is_file()
+  if adds_private_config(sys.argv[4]):
+   assert b'/.novel' in (book.root / '.gitignore').read_bytes().splitlines()
+   check_ignored_default_config(book.root, lambda *args: git(book.root, *args).decode())
   for skill in ('novel-clarify', 'novel-analyze', 'novel-help'):
    entry = book.root / '.agents/skills' / skill / 'SKILL.md'
    assert entry.is_file()
@@ -625,7 +651,7 @@ def verify_manual(python, old_product, old_cli, scratch, env):
                             'Rendered feature bytes differ')
                 for name in roots:
                     text = (expected / name).read_text(encoding='utf-8')
-                    section = re.search(r'^## Character development\n.*?(?=^## |\Z)',
+                    section = re.search(r'^## Character development\n.*?(?=^## |^<!-- novel-creator:[^\n]+ -->$|\Z)',
                                         text, re.M | re.S).group().rstrip() + '\n'
                     require((book / name).read_bytes().endswith(section.encode('utf-8')),
                             'Rendered root feature section differs')

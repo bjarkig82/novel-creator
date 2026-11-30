@@ -18,7 +18,7 @@ can pick up from the saved notes.
 | Create a supporting character | “Propose a profile for the night ferry operator. She knows the lighthouse keeper from school.” |
 | Turn notes into an outline | “Propose a chapter outline from my notes and flag decisions I still need to make.” |
 | Draft or revise a scene | “Draft the scene where the first letter arrives. Keep the point of view with the lighthouse keeper.” |
-| Listen to chapter drafts | “Make an audiobook of chapters 2–4.” [Audiobook setup](docs/functionality.md#chapter-audiobooks) |
+| Listen to chapter drafts | “Make an audiobook of chapters 2–4.” [Audiobook setup](https://github.com/bjarkig82/novel-creator/blob/main/docs/functionality.md#chapter-audiobooks) |
 | Check continuity | “Analyze chapter two against the outline and flag contradictions. Keep your findings in chat.” |
 | Pick up where you left off | “Remind me what we decided about the letters and which questions are still open.” |
 
@@ -100,7 +100,7 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
-- [0.10.8 release candidate](docs/releases/0.10.8.md) (unpublished)
+- [0.10.8 release candidate](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md) (unpublished)
 - [Novel Creator 0.10.7 on PyPI](https://pypi.org/project/novel-creator/0.10.7/)
 - [0.10.7 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.7.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)
