@@ -154,23 +154,37 @@ class SessionGuidanceUpgrade(unittest.TestCase):
             outside.rename(path)
 
     def test_generic_focused_updater_accepts_only_public_old_character_workflow(self):
-        root = self.book()
         public_root = checks.ROOT / 'tests/fixtures/session-guidance-0.10.0/root-AGENTS.md'
-        (root / 'AGENTS.md').write_bytes(public_root.read_bytes().replace(
-            b'## Character development\n', b'Custom writer direction.\n\n## Character development\n'))
-        # Project-config setup refreshes the shipped conversation and debugging guides.
-        before = snapshot(root)
-        preview = update(root)['data']
-        update(root, apply=True, preview_id=preview['preview_id'], expected_head=preview['reviewed_head'])
-        after = snapshot(root)
-        self.assertTrue(update(root)['data']['already_current'])
-        roles = '.novel-notebook/workflows/agents.md'
-        self.assertEqual(before[roles], after[roles])
-        for name in ('conversation.md', 'debugging.md'):
-            self.assertIn(b'debug preference', (root / '.novel-notebook/workflows' / name).read_bytes())
-        self.assertIn(b'Custom writer direction.', (root / 'AGENTS.md').read_bytes())
-        path = root / '.novel-notebook/workflows/character-development.md'
-        path.write_bytes(path.read_bytes() + b'Custom guidance.\n')
         from novel_creator.cli import ToolError
-        with self.assertRaises(ToolError):
-            update(root)
+        normalized = public_root.read_bytes().replace(b'\r\n', b'\n')
+        intro, heading, character = normalized.partition(b'## Character development\n')
+        self.assertTrue(heading, 'Published fixture is missing the Character development heading')
+        for name, root_newline, section_newline in (
+            ('lf', b'\n', b'\n'),
+            ('crlf', b'\r\n', b'\r\n'),
+            ('mixed', b'\r\n', b'\n'),
+        ):
+            with self.subTest(newlines=name):
+                root = self.book().rename(self.area / name)
+                writer_before = b'Custom writer direction.  \n\n'.replace(b'\n', root_newline)
+                writer_after = b'\n## Other writer directions\n\nKeep these bytes.  \n'.replace(b'\n', root_newline)
+                agents = root / 'AGENTS.md'
+                agents.write_bytes(intro.replace(b'\n', root_newline) + writer_before +
+                                   (heading + character).replace(b'\n', section_newline) + writer_after)
+                # Project-config setup refreshes the shipped conversation and debugging guides.
+                before = snapshot(root)
+                preview = update(root)['data']
+                update(root, apply=True, preview_id=preview['preview_id'], expected_head=preview['reviewed_head'])
+                after = snapshot(root)
+                self.assertTrue(update(root)['data']['already_current'])
+                roles = '.novel-notebook/workflows/agents.md'
+                self.assertEqual(before[roles], after[roles])
+                for guide in ('conversation.md', 'debugging.md'):
+                    self.assertIn(b'debug preference', (root / '.novel-notebook/workflows' / guide).read_bytes())
+                updated_agents = agents.read_bytes()
+                self.assertIn(writer_before, updated_agents)
+                self.assertIn(writer_after, updated_agents)
+                path = root / '.novel-notebook/workflows/character-development.md'
+                path.write_bytes(path.read_bytes() + b'Custom guidance.\n')
+                with self.assertRaisesRegex(ToolError, 'Customized notebook resource'):
+                    update(root)
