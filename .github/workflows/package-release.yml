@@ -81,7 +81,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 120 }}
     defaults:
       run:
         shell: bash
@@ -131,7 +131,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 120 }}
     defaults:
       run:
         shell: bash
