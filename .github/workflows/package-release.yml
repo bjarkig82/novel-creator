@@ -102,7 +102,7 @@ jobs:
       - name: Verify candidate manifest
         id: qualification
         run: python tests/package_release.py verify candidate
-      - run: python -m pip install -e '.[test]'
+      - run: python -m pip install -e '.[test,audiobook]'
       - name: Check project skill upgrades
         run: python -m unittest tests.integration.test_notebook_update tests.contract.test_legacy_focused_methods -q
       - name: Verify plugin runtime installation
