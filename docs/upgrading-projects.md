@@ -328,12 +328,14 @@ novel-creator retro issue setup --novel BOOK --preserve-guide .novel-notebook/wo
 Repeat `--preserve-guide PATH` for each eligible guide you choose to keep.
 Setup leaves those files byte-for-byte intact, applies the other listed changes
 and leaves staging and history untouched. Each new preview shows the local
-customization again. Changing a selection or editing a guide after preview
-requires a fresh review.
+customization again. Editing a guide, changing its staging or changing a
+selection after preview requires a fresh review.
 
 Changed upstream guidance or missing baseline evidence requires manual
 reconciliation. This includes guides customized from the first available
-commit and shallow histories that omit the shipped snapshot. Save a copy of
+commit and shallow histories that omit the shipped snapshot. A staged deletion,
+unresolved merge or different staged release of the guide also blocks the
+choice. Review the guide's staging before taking a fresh preview. Save a copy of
 the custom guide and compare it with the listed replacement. Keep any desired
 local instructions in project guidance, put the shipped replacement at the
 listed path and take a fresh preview. Apply when the conflict list is empty.

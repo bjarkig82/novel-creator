@@ -95,7 +95,7 @@ def setup(args):
     if not root.is_dir() or not (root / '.git').is_dir():
         raise ToolError(3, 'Issue setup requires an independent format-1 notebook Git root; legacy novels use framework update')
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1', GIT_CONFIG_NOSYSTEM='1',
+    env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1', GIT_ALLOW_PROTOCOL='', GIT_CONFIG_NOSYSTEM='1',
                GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS='0', GIT_TERMINAL_PROMPT='0')
 
     def git_bytes(*argv):
@@ -145,6 +145,13 @@ def setup(args):
     conflicts = {}
     selected_guides = set(getattr(args, 'preserve_guide', ()))
     local_guides = {}
+    guide_staging = {}
+
+    def staged_entry(relative):
+        return git('ls-files', '--stage', '--', relative)
+
+    def blob_digest(oid):
+        return hashlib.sha256(git_bytes('cat-file', 'blob', oid).replace(b'\r\n', b'\n')).hexdigest()
 
     def unchanged_baseline(relative, filename, target_digest):
         shipped = SHIPPED_GUIDES_0108.get(filename, {})
@@ -153,6 +160,13 @@ def setup(args):
         # Follow just this guide on the current branch. A deletion, type change
         # or different recognized release ends the search for its baseline.
         recognized = KNOWN[filename].union(shipped.values())
+        guide_staging[relative] = staged_entry(relative)
+        entry = guide_staging[relative].split()
+        if len(entry) != 4 or entry[0] not in ('100644', '100755') or entry[2:] != ['0', relative]:
+            return None
+        staged_digest = blob_digest(entry[1])
+        if staged_digest != target_digest and staged_digest in recognized:
+            return None
         revisions = git('rev-list', '--first-parent', '--full-history', '--no-commit-header',
                         '--format=%H %P', head, '--', relative)
         for revision in revisions.splitlines():
@@ -160,9 +174,7 @@ def setup(args):
             entry = git('ls-tree', commit, '--', relative)
             if not entry.startswith(('100644 blob ', '100755 blob ')):
                 break
-            blob = entry.split()[2]
-            prior = git_bytes('cat-file', 'blob', blob).replace(b'\r\n', b'\n')
-            digest = hashlib.sha256(prior).hexdigest()
+            digest = blob_digest(entry.split()[2])
             if digest == target_digest:
                 return commit
             # A merge can introduce a custom guide from a different lineage.
@@ -281,7 +293,7 @@ def setup(args):
     git_info = (root / '.git').stat()
     binding = dict(root=str(root), root_identity=(root_info.st_dev, root_info.st_ino), git_identity=(git_info.st_dev, git_info.st_ino), head=head,
                    config_exists=config_exists, preserve_guides=sorted(selected_guides),
-                   local_guides=local_guides,
+                   local_guides=local_guides, guide_staging=guide_staging,
                    inputs={p: None if value is None else [hashlib.sha256(value[0]).hexdigest(), value[1]] for p, value in sorted(inputs.items())},
                    outputs={p: hashlib.sha256(raw).hexdigest() for p, raw in sorted(desired.items())})
     preview = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
@@ -320,10 +332,17 @@ def setup(args):
             raise ToolError(3, 'Notebook input bytes or identity changed: ' + relative)
         return current
     inspected = dict(inputs)
+
+    def verify_inputs():
+        for name, expected in inspected.items():
+            unchanged(name, expected)
+        for name in selected_guides:
+            if staged_entry(name) != guide_staging[name]:
+                raise ToolError(3, 'Notebook guide staging changed during setup: ' + name)
+
     try:
         for relative in changes:
-            for name, expected in inspected.items():
-                unchanged(name, expected)
+            verify_inputs()
             if git('rev-parse', '--verify', 'HEAD') != head or root.stat().st_ino != root_info.st_ino or (root / '.git').stat().st_ino != git_info.st_ino:
                 raise ToolError(3, 'Notebook identity or HEAD changed during setup')
             path = safe(root / relative)
@@ -347,8 +366,7 @@ def setup(args):
                 raise ToolError(3, 'Written resource changed unexpectedly: ' + relative)
             inspected[relative] = inputs[relative]
             written.append(relative)
-        for name, expected in inspected.items():
-            unchanged(name, expected)
+        verify_inputs()
         if git('rev-parse', '--verify', 'HEAD') != head:
             raise ToolError(3, 'Notebook HEAD changed during setup')
         if ensure_project_config(root):

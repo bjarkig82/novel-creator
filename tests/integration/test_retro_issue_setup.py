@@ -439,6 +439,52 @@ class IssueSetup(unittest.TestCase):
         path.write_bytes(custom)
         require_reconciliation()
 
+    def test_preserve_respects_and_binds_the_guides_index_entry(self):
+        from tests.verify_plugin_install import snapshot
+        root = self.parent / 'staged-guide'
+        initialize(root)
+        relative = '.novel-notebook/workflows/retrospective.md'
+        guide = root / relative
+        baseline = guide.read_bytes()
+        old = Path(__file__).resolve().parents[1] / 'fixtures/session-guidance-0.10.5/retrospective.md'
+        (root / '.novel').unlink()
+
+        def git(*args, input=None):
+            return subprocess.run(['git', '-C', root, *args], input=input, capture_output=True,
+                                  check=True).stdout
+
+        def assert_blocked():
+            before = snapshot(root, include_git=True)
+            self.assertEqual(self.call(root)['local_guides'], [])
+            with self.assertRaisesRegex(ToolError, 'preserve'):
+                self.call(root, preserve=[relative])
+            self.assertEqual(snapshot(root, include_git=True), before)
+
+        guide.write_bytes(old.read_bytes())
+        git('add', '--', relative)
+        guide.write_bytes(guide.read_bytes() + b'\nCustom notes on an older release.\n')
+        assert_blocked()
+        git('rm', '-f', '--cached', '--', relative)
+        assert_blocked()
+        blob = git('rev-parse', 'HEAD:' + relative).strip()
+        conflict = b''.join(b'100644 ' + blob + b' ' + stage + b'\t' + relative.encode() + b'\n'
+                            for stage in (b'1', b'2', b'3'))
+        git('update-index', '--index-info', input=conflict)
+        assert_blocked()
+
+        git('reset', '-q', 'HEAD', '--', relative)
+        guide.write_bytes(baseline + b'\nLocal writer guidance.\n')
+        reviewed = self.call(root, preserve=[relative])
+        git('add', '--', relative)
+        before = snapshot(root, include_git=True)
+        with self.assertRaisesRegex(ToolError, 'stale'):
+            self.call(root, reviewed, preserve=[relative])
+        self.assertEqual(snapshot(root, include_git=True), before)
+        fresh = self.call(root, preserve=[relative])
+        self.assertTrue(self.call(root, fresh, preserve=[relative])['applied'])
+        after = snapshot(root, include_git=True)
+        self.assertEqual({p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}, {'.novel'})
+
     def test_upstream_change_invalidates_preserve_even_if_a_local_commit_matches_it(self):
         from tests.verify_plugin_install import snapshot
         root = self.parent / 'upstream-changed'
