@@ -58,11 +58,12 @@ skipped, failed or incorrect qualification and unsupported profiles.
 On each platform, the selected test suite runs in parallel with the package and
 historical upgrade checks. Publication requires both jobs to pass.
 
-[The policy](../tests/release_checks.py) compares cumulative Git tree changes from
-full-qualified 0.6.0 source `8df4ca09e58f71d800211a4dad794dd6c1f0c610`
-(candidate run `42277353584`, attempt `1`; [evidence](../tests/evaluations/release-0.6.0.md))
-to the candidate source. Complete history and an ancestor baseline are required;
-uncertain history selects full. A narrow allowlist permits documentation,
+[The policy](../tests/release_checks.py) compares the candidate source against
+Windows baseline `71ba9bdff45ddb3869abba86f2e4a548d773b09f`. That source passed
+full Windows qualification in
+[candidate run 46678688438, attempt 2](https://github.com/bjarkig82/novel-creator/actions/runs/46678688438/attempts/2).
+Complete history and an ancestor baseline are required. Uncertain history
+selects full. A narrow allowlist permits documentation,
 text writing resources in `workflows/`, `languages/`, `notebook/` and
 `adapters/codex/` (Markdown and the six known notebook agent TOML files),
 version-only `__init__.py` edits and single `X.Y.Z` version bumps in

@@ -6,11 +6,11 @@ from pathlib import Path
 import subprocess
 import unittest
 
-# Full Windows qualification: tests/evaluations/release-0.6.0.md.
+# Full Windows qualification: Package release run 46678688438, attempt 2.
 # Refresh manually only after full qualification at the exact replacement source.
-WINDOWS_BASELINE = '8df4ca09e58f71d800211a4dad794dd6c1f0c610'
-BASELINE_RUN = '42277353584'
-BASELINE_ATTEMPT = '1'
+WINDOWS_BASELINE = '71ba9bdff45ddb3869abba86f2e4a548d773b09f'
+BASELINE_RUN = '46678688438'
+BASELINE_ATTEMPT = '2'
 COMPATIBILITY_TESTS = (
     'tests.integration.test_path_redirection',
     'tests.contract.test_cli_encoding',
