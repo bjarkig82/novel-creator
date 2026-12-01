@@ -114,8 +114,8 @@ def _publish_mp3(root, chapter, key, text):
     return str(path)
 
 
-def generate(novel, references):
-    root = audiobook_project.book_root(novel)
+def generate(novel, references, *, book_format=None):
+    root = audiobook_project.book_root(novel, book_format)
     chapters = _select_chapters(root, references)
     key = _read_key(root)
     audiobook_audio.require_audio_dependencies()

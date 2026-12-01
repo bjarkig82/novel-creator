@@ -1,4 +1,7 @@
 """Exercise audiobook setup against disposable books."""
+import contextlib
+import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -8,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from novel_creator.audiobook_project import book_root, guard_path, require_local_path, setup
-from novel_creator.cli import ToolError
+from novel_creator.cli import ToolError, main
 from novel_creator.install import initialize as initialize_legacy
 from novel_creator.notebook import initialize as initialize_notebook
 
@@ -217,6 +220,41 @@ class AudiobookSetup(unittest.TestCase):
         (self.root / '.novel-creator').mkdir()
         with self.assertRaises(ToolError):
             setup(self.root)
+
+    def test_explicit_mixed_notebook_setup_and_generation(self):
+        initialize_notebook(self.root)
+        archive = self.root / '.novel-creator/old-notes'
+        archive.parent.mkdir()
+        archive.write_bytes(b'Retained legacy history')
+        chapter = 'manuscript/chapters/crossing.md'
+        (self.root / chapter).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / chapter).write_text('# Crossing\n\nA boat arrived.')
+        (self.root / '.novel').write_bytes(b'OPENAI_API_KEY=sk-synthetic\n')
+        def cli(action, *extra):
+            with contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
+                code = main(['audiobook', action, '--novel', str(self.root), '--json', *extra])
+            return code, json.loads(output.getvalue())
+
+        selected = ('--format', 'novel-notebook')
+        self.assertEqual(cli('setup')[0], 3)
+        self.assertEqual(cli('setup', *selected)[0], 0)
+        def synthesize(key, text, stream, **kwargs):
+            stream.write(b'offline audio')
+        with (patch('novel_creator.audiobook_audio.require_audio_dependencies'),
+              patch('novel_creator.audiobook_audio.prepare_text', return_value='A boat arrived.'),
+              patch('novel_creator.audiobook_audio.write_mp3', side_effect=synthesize) as speech):
+            code, result = cli('generate', *selected, '--chapter', chapter)
+            self.assertEqual(code, 0, result)
+            mp3 = Path(result['data']['files'][0]['path'])
+            self.assertEqual(mp3.read_bytes(), b'offline audio')
+            self.git('add', '-f', mp3.relative_to(self.root))
+            self.assertEqual(cli('generate', *selected, '--chapter', chapter)[0], 3)
+            self.git('add', '-f', '.novel')
+            self.assertEqual(cli('setup', *selected)[0], 3)
+            speech.assert_called_once()
+        (self.root / 'notebook/project.md').write_text('# Invalid metadata')
+        self.assertEqual(cli('setup', *selected)[0], 3)
+        self.assertEqual(archive.read_bytes(), b'Retained legacy history')
 
     def test_empty_path_does_not_select_current_book(self):
         initialize_notebook(self.root)

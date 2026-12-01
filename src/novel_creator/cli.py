@@ -122,6 +122,8 @@ def parser():
     for command in (setup_audio, generate_audio):
         command.add_argument('--novel', required=True, action=Once)
         command.add_argument('--json', action=SwitchOnce)
+        command.add_argument('--format', choices=('novel-notebook',), action=Once,
+                             help='Select the verified notebook when a legacy directory is retained.')
     generate_audio.add_argument('--chapter', required=True, action='append', metavar='PATH',
                                 help='Book-relative manuscript Markdown path. Repeat for more chapters.')
     debugging = commands.add_parser('debug', description='Explicit local session diagnostics and report export')
@@ -337,7 +339,7 @@ def _dispatch(args):
     if args.command == 'audiobook':
         if args.audiobook_action == 'setup':
             from .audiobook_project import setup
-            data = setup(args.novel)
+            data = setup(args.novel, book_format=args.format)
             if not args.json:
                 print('Audiobook setup is ready. Reload the book’s project instructions.')
                 for path in data['changed_paths']:
@@ -347,7 +349,7 @@ def _dispatch(args):
             if not args.json:
                 print('OpenAI receives the selected prose and may charge for AI-generated narration.',
                       file=sys.stderr)
-            data = generate(args.novel, args.chapter)
+            data = generate(args.novel, args.chapter, book_format=args.format)
             if not args.json:
                 for item in data['files']:
                     print(item['path'])

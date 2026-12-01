@@ -111,7 +111,7 @@ def _notebook_instructions(root, project):
             'both': ('AGENTS.md', 'CLAUDE.md')}[integration['host']]
 
 
-def _book(novel):
+def _book(novel, book_format=None):
     if novel == '':
         raise ToolError(2, 'Select the book explicitly for the audiobook.')
     root = guard_path(novel)
@@ -121,11 +121,15 @@ def _book(novel):
     legacy = guard_path(root / '.novel-creator')
     notebook = guard_path(root / '.novel-notebook')
     project = guard_path(root / 'notebook/project.md')
+    if book_format is not None:
+        if book_format != 'novel-notebook' or not project.is_file() or not notebook.is_dir():
+            raise ToolError(3, 'Select an initialized format-1 notebook for --format novel-notebook.')
+        return root, _notebook_instructions(root, project)
     if legacy.exists():
         from . import update
 
         if notebook.exists() or project.exists():
-            raise ToolError(3, 'Audiobooks require a book with one identifiable format.')
+            raise ToolError(3, 'Multiple book formats found. Select the active notebook with --format novel-notebook.')
         guard_path(root / update.MANIFEST)
         update._read_manifest(root)
         if not guard_path(legacy / 'workflows/entry.md').is_file():
@@ -139,9 +143,9 @@ def _book(novel):
     raise ToolError(3, 'Select an initialized notebook or legacy book.')
 
 
-def book_root(novel):
+def book_root(novel, book_format=None):
     """Return the independent Git root of an initialized, available book."""
-    return _book(novel)[0]
+    return _book(novel, book_format)[0]
 
 
 def require_local_path(root, relative):
@@ -285,9 +289,9 @@ def _replace(path, raw, original, info):
         temporary.unlink(missing_ok=True)
 
 
-def setup(novel):
+def setup(novel, book_format=None):
     """Append ignore rules and host guidance without staging any files."""
-    root, instructions = _book(novel)
+    root, instructions = _book(novel, book_format)
     if guard_path(root / 'audiobook').is_file():
         raise ToolError(3, 'Audiobook setup requires a local output directory path.')
     project_config.validate_project_config(root)

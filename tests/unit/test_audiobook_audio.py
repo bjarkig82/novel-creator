@@ -125,6 +125,16 @@ Hún hvíslaði `scene-abc` aftur.
             "On the shore\n\nArrival\n\nMara walked onto the beach.\n\nA handwritten note.",
         )
 
+    def test_draft_chapter_metadata_is_removed_with_dialogue_and_order_preserved(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        self.assertEqual(prepare_text(
+            "# The Crossing\nChapter-ID: `chapter-river`\nStatus: draft\n\n"
+            "## The shore\nScene-ID: scene-wait\n“Status: draft,” Mara read.\n\n"
+            "## Across\nScene-ID: `scene-boat`\n\nThe boat arrived.\n\nScene-ID: evidence\n\nStatus: draft"
+        ), "The Crossing\n\nThe shore\n\n“Status: draft,” Mara read.\n\n"
+           "Across\n\nThe boat arrived.\n\nScene-ID: evidence\n\nStatus: draft")
+
     def test_keeps_headings_that_only_resemble_ids(self):
         from novel_creator.audiobook_audio import prepare_text
 
