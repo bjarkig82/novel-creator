@@ -471,6 +471,14 @@ use the [current-source conversation guide refresh](upgrading-projects.md#refres
 Native host evaluation is pending.
 [Evaluation scenario](../tests/evaluations/brainstorming.md#attributed-inference-and-unspecified-timeline-detail)
 
+When asked about the opening, the current-source notebook guide keeps later
+changes in their own scenes and leaves any unspecified opening attitude open.
+A voice save confirmation uses the verified owning item's state. When a
+proposal becomes accepted, the same save reconciles all current mentions in the
+working summary and labels any retained earlier account as historical.
+[Synthetic notebook scenario](../tests/evaluations/brainstorming.md#opening-recap-and-verified-decision-save)
+· [Existing notebook update](upgrading-projects.md#refresh-current-source-notebook-conversation-guidance)
+
 Five thin Codex skills provide optional focused entries: `$novel-book-idea`,
 `$novel-premise`, `$novel-character`, `$novel-plot` and `$novel-setting`. Shared
 [brainstorming guidance](../notebook/workflows/brainstorming.md) supplies concrete

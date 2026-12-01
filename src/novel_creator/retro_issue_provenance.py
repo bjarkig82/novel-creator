@@ -169,3 +169,13 @@ KNOWN['conversation.md'] |= frozenset({
     'c1702b10c222d5d427a4b854da5f57a1ecf60accbecf17469986cab2f232cb4e',  # Both/project
     '643541a34a02bd924b9eafe4da156ae422bded3d4f1a594ad5d190ff9fe53c06',  # Both/plugin
 })
+
+# Published 0.10.8 conversation guide rendered by the hash-verified wheel.
+KNOWN['conversation.md'] |= frozenset({
+    '6e03720ad155d8edde0252101b5cb24eef868a831d126b55c2d9db8f777a9e30',  # Codex/project
+    '51be0448f7ecb72d8f0e843f7debc2710b31becc25c1b1e013b71bac4951bc27',  # Codex/plugin
+    '0cab377748c517281473a0c98ee3cb2b2ddceb771264d5bf1d2cf7db4fb5b964',  # Claude/project
+    '50cdd6747306a8505ac8718e431dd60fc328a86bd55d8445f494db0db5563bb0',  # Claude/plugin
+    '986de6cafb4635817a7e79f257fb30d742155254f1d90651b48b814a8f73c86d',  # Both/project
+    '3831b1535eaf81e6d62fc3c48efd29a39ee04586beeb4a555b7d3fe15447fd75',  # Both/plugin
+})
