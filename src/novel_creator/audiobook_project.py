@@ -325,11 +325,12 @@ def _settings_lock(root):
         lock.rmdir()
 
 
-def _config_change(root, **settings):
+def _config_change(root, *, voice=None, direction=None, examples=False):
     project_config.validate_project_config(root)
     require_local_path(root, '.novel')
     original, info = _read_controlled(root / '.novel', limit=project_config.AUDIOBOOK_CONFIG_LIMIT)
-    desired = audiobook_settings.update(original, **settings)
+    base = project_config.DEFAULT_PROJECT_CONFIG if info is None and examples else original
+    desired = audiobook_settings.update(base, voice=voice, direction=direction, examples=examples)
     if len(desired) > project_config.AUDIOBOOK_CONFIG_LIMIT:
         raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
     if desired != original:

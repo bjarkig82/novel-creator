@@ -113,7 +113,9 @@ class AudiobookSetup(unittest.TestCase):
                 self.assertEqual(changed['novel_path'], str(self.root))
                 self.assertCountEqual(changed['changed_paths'], ('.gitignore', *names, '.novel'))
                 self.assert_configured(*names)
-                self.assertIn(b'# AUDIOBOOK_VOICE=marin', (self.root / '.novel').read_bytes())
+                private = (self.root / '.novel').read_bytes()
+                self.assertTrue(private.startswith(b'DEBUGGING=false\n'))
+                self.assertIn(b'# AUDIOBOOK_VOICE=marin', private)
                 for name in names:
                     path = self.root / name
                     self.assertTrue(path.read_bytes().startswith(expected[name]))
@@ -124,6 +126,14 @@ class AudiobookSetup(unittest.TestCase):
                 self.assertEqual((self.root / '.git/index').read_bytes(), index)
                 self.assertEqual(self.git('rev-parse', 'HEAD'), head)
                 self.assertEqual(setup(self.root)['changed_paths'], [])
+
+    def test_setup_preserves_the_writers_empty_config_without_seeding_unrelated_settings(self):
+        initialize_notebook(self.root)
+        config = self.root / '.novel'
+        config.write_bytes(b'')
+        setup(self.root)
+        self.assertNotIn(b'DEBUGGING=', config.read_bytes())
+        self.assertIn(b'# AUDIOBOOK_DIRECTION=', config.read_bytes())
 
     def test_saving_selected_defaults_preserves_private_values_and_comments(self):
         initialize_notebook(self.root)

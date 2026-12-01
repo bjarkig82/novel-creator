@@ -10,7 +10,7 @@ from .cli import ToolError
 PROJECT_CONFIG_NAME = '.novel'
 AUDIOBOOK_CONFIG_LIMIT = 8192
 _IGNORE = b'/.novel'
-_DEFAULT = b'DEBUGGING=false\n'
+DEFAULT_PROJECT_CONFIG = b'DEBUGGING=false\n'
 _UNSAFE = 'Project configuration requires a regular, unlinked local file'
 _INVALID = 'Project configuration DEBUGGING must be a single bare true or false assignment'
 _INVALID_OPENAI_KEY = 'Set a single bare OPENAI_API_KEY assignment in the book’s .novel file.'
@@ -164,7 +164,7 @@ def ensure_project_config(root: Path) -> bool:
     try:
         try:
             created = os.fstat(descriptor)
-            if os.write(descriptor, _DEFAULT) != len(_DEFAULT):
+            if os.write(descriptor, DEFAULT_PROJECT_CONFIG) != len(DEFAULT_PROJECT_CONFIG):
                 raise OSError('Incomplete default configuration write')
             os.fsync(descriptor)
         finally:
