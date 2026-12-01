@@ -9,7 +9,7 @@ AGENT_NAMES = ('novel_orchestrator', 'novel_brainstormer', 'novel_researcher',
 SKILL_NAMES = ('novel-outline', 'novel-book-idea', 'novel-premise', 'novel-character',
                'novel-character-develop', 'novel-plot', 'novel-setting', 'novel-agent', 'novel-research',
                'novel-scene', 'novel-chapter', 'novel-review', 'novel-clarify',
-               'novel-analyze', 'novel-help', 'novel-retro', 'novel-side-character')
+               'novel-analyze', 'novel-help', 'novel-retro', 'novel-side-character', 'novel-audiobook')
 WORKFLOW_NAMES = ('conversation', 'format', 'outline', 'brainstorming',
                   'agents', 'manuscript', 'research', 'review', 'clarify', 'analyze',
                   'help', 'character-development', 'debugging', 'retrospective', 'side-character')

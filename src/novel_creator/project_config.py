@@ -8,8 +8,9 @@ import subprocess
 from .cli import ToolError
 
 PROJECT_CONFIG_NAME = '.novel'
+AUDIOBOOK_CONFIG_LIMIT = 8192
 _IGNORE = b'/.novel'
-_DEFAULT = b'DEBUGGING=false\n'
+DEFAULT_PROJECT_CONFIG = b'DEBUGGING=false\n'
 _UNSAFE = 'Project configuration requires a regular, unlinked local file'
 _INVALID = 'Project configuration DEBUGGING must be a single bare true or false assignment'
 _INVALID_OPENAI_KEY = 'Set a single bare OPENAI_API_KEY assignment in the book’s .novel file.'
@@ -163,7 +164,7 @@ def ensure_project_config(root: Path) -> bool:
     try:
         try:
             created = os.fstat(descriptor)
-            if os.write(descriptor, _DEFAULT) != len(_DEFAULT):
+            if os.write(descriptor, DEFAULT_PROJECT_CONFIG) != len(DEFAULT_PROJECT_CONFIG):
                 raise OSError('Incomplete default configuration write')
             os.fsync(descriptor)
         finally:
@@ -199,19 +200,22 @@ def read_debugging_preference(root: Path) -> bool:
     return enabled is True
 
 
-def read_openai_api_key(root: Path) -> str:
-    """Read one bare OpenAI key assignment without interpreting other settings."""
+def read_audiobook_config(root: Path) -> str:
+    """Read only from the selected, protected local configuration."""
     if not validate_project_config(root):
         raise ProjectConfigError(_INVALID_OPENAI_KEY)
     _require_ignored(root, local_only=True)
     raw = _read(root / PROJECT_CONFIG_NAME, 'The book’s .novel file could not be read safely.',
-                limit=4097)
+                limit=AUDIOBOOK_CONFIG_LIMIT + 1)
     if raw is None:
         raise ProjectConfigError(_INVALID_OPENAI_KEY)
     try:
-        text = raw.decode('utf-8-sig')
+        return raw.decode('utf-8-sig')
     except UnicodeError:
         raise ProjectConfigError('The book’s .novel file must contain UTF-8 text.') from None
+
+
+def openai_api_key(text: str) -> str:
     key = None
     for line in text.split('\n'):
         line = line.removesuffix('\r').lstrip(' \t')
@@ -225,3 +229,8 @@ def read_openai_api_key(root: Path) -> str:
     if key is None:
         raise ProjectConfigError(_INVALID_OPENAI_KEY)
     return key
+
+
+def read_openai_api_key(root: Path) -> str:
+    """Read the recognized API key from the private project configuration."""
+    return openai_api_key(read_audiobook_config(root))

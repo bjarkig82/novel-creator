@@ -7,7 +7,7 @@ import stat
 import unicodedata
 import uuid
 
-from . import audiobook_audio, audiobook_project, project_config
+from . import audiobook_audio, audiobook_project, audiobook_settings, project_config
 from .cli import ToolError
 
 
@@ -45,10 +45,11 @@ def _read_utf8(path, label):
         raise ToolError(5, f'Could not read {label}. Check its path and permissions.') from None
 
 
-def _read_key(root):
+def _settings(root, voice, direction):
     if audiobook_project.guard_path(root / '.gitignore').is_dir():
         raise ToolError(3, 'Audiobook ignore rules must use ordinary files.')
-    return project_config.read_openai_api_key(root)
+    text = project_config.read_audiobook_config(root)
+    return project_config.openai_api_key(text), audiobook_settings.resolve(text, voice, direction)
 
 
 def _chapter_path(reference):
@@ -94,7 +95,7 @@ def _select_chapters(root, references):
     return chapters
 
 
-def _publish_mp3(root, chapter, key, text):
+def _publish_mp3(root, chapter, key, text, settings):
     path = _output_path(root, chapter.destination)
     temporary = _output_path(root, chapter.temporary)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +103,7 @@ def _publish_mp3(root, chapter, key, text):
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600)
     try:
         with os.fdopen(fd, 'wb') as stream:
-            audiobook_audio.write_mp3(key, text, stream)
+            audiobook_audio.write_mp3(key, text, stream, voice=settings[0], direction=settings[1])
             stream.flush()
             if stream.tell() == 0:
                 raise ToolError(5, 'OpenAI returned no narration audio.')
@@ -114,10 +115,10 @@ def _publish_mp3(root, chapter, key, text):
     return str(path)
 
 
-def generate(novel, references):
-    root = audiobook_project.book_root(novel)
+def generate(novel, references, *, book_format=None, voice=None, direction=None):
+    root = audiobook_project.book_root(novel, book_format)
     chapters = _select_chapters(root, references)
-    key = _read_key(root)
+    key, settings = _settings(root, voice, direction)
     audiobook_audio.require_audio_dependencies()
     prepared = []
     for chapter in chapters:
@@ -131,7 +132,7 @@ def generate(novel, references):
     for chapter, text in prepared:
         details = {'files': files, 'failed_chapter': chapter.source, 'ai_generated': True}
         try:
-            path = _publish_mp3(root, chapter, key, text)
+            path = _publish_mp3(root, chapter, key, text, settings)
         except ToolError as error:
             raise ToolError(error.code, str(error), affected_refs=[chapter.source], data=details) from None
         except KeyboardInterrupt:

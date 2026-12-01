@@ -10,6 +10,7 @@ import time
 from html.parser import HTMLParser
 from typing import BinaryIO
 
+from .audiobook_settings import DEFAULT_VOICE
 from .cli import ToolError
 
 _MODEL = "gpt-realtime-2.1-mini"
@@ -30,6 +31,7 @@ _NOTEBOOK_ID = r"[a-z][a-z0-9-]*"
 _STABLE_ID = r"(?:chapter|scene)-[a-z0-9][a-z0-9-]*"
 _MARKED_ID = rf"(?:\{{#{_NOTEBOOK_ID}\}}|\x00{_STABLE_ID}\x00|\(\x00?{_STABLE_ID}\x00?\)|\[\x00?{_STABLE_ID}\x00?\])"
 _EXPLICIT_ID = rf"(?:(?:chapter|scene)\s+)?id\s*:\s*\x00?{_NOTEBOOK_ID}\x00?"
+_DRAFT_ID = re.compile(rf"(chapter|scene)-id:\s*\x00?{_NOTEBOOK_ID}\x00?", re.I)
 _LABEL_ID = rf"(?:{_EXPLICIT_ID}|{_MARKED_ID})"
 _ID_LABEL = re.compile(rf"(?i)^{_LABEL_ID}$")
 _ID_PREFIX = re.compile(
@@ -156,9 +158,14 @@ def prepare_text(markdown: str) -> str:
             elif previous_type == "heading_open":
                 prose = _ID_SUFFIX.sub("", _ID_PREFIX.sub("", prose)).strip()
             elif heading_before_paragraph:
-                first_line, _, remaining_lines = prose.partition("\n")
-                if _ID_LABEL.fullmatch(first_line.strip()):
-                    prose = remaining_lines
+                identifier, _, body = prose.partition("\n")
+                draft_id = _DRAFT_ID.fullmatch(identifier.strip())
+                if draft_id or _ID_LABEL.fullmatch(identifier.strip()):
+                    prose = body
+                    if draft_id and draft_id[1].lower() == "chapter":
+                        status, _, body = prose.partition("\n")
+                        if re.fullmatch(r"status:\s*\x00?(?:draft|revised)\x00?", status.strip(), re.I):
+                            prose = body
             if prose:
                 paragraphs.append(" ".join(line.strip() for line in prose.replace("\0", "").splitlines()))
         elif token.type == "html_block":
@@ -232,7 +239,7 @@ def _send(socket, event):
             raise TimeoutError from None
 
 
-def _session(socket):
+def _session(socket, voice):
     _send(socket, {
         "type": "session.update",
         "session": {
@@ -240,7 +247,7 @@ def _session(socket):
             "output_modalities": ["audio"],
             "audio": {
                 "input": {"turn_detection": None},
-                "output": {"format": {"type": "audio/pcm", "rate": _RATE}, "voice": "marin"},
+                "output": {"format": {"type": "audio/pcm", "rate": _RATE}, "voice": voice},
             },
         },
     })
@@ -249,13 +256,13 @@ def _session(socket):
             return
 
 
-def _narrate(socket, text):
+def _narrate(socket, text, instructions):
     _send(socket, {
         "type": "response.create",
         "response": {
             "conversation": "none",
             "output_modalities": ["audio"],
-            "instructions": _INSTRUCTIONS,
+            "instructions": instructions,
             "input": [{
                 "type": "message",
                 "role": "user",
@@ -291,7 +298,7 @@ def _encode(encoder, output, pcm=None):
         raise ToolError(6, "Could not encode or write the narration MP3.") from None
 
 
-def write_mp3(key: str, text: str, output: BinaryIO) -> None:
+def write_mp3(key: str, text: str, output: BinaryIO, *, voice=DEFAULT_VOICE, direction=None) -> None:
     """Generate one chapter, writing MP3 data to the caller's stream."""
     if not text.strip():
         raise ToolError(2, "The selected chapter has no readable text to narrate.")
@@ -316,10 +323,13 @@ def write_mp3(key: str, text: str, output: BinaryIO) -> None:
             proxy=None,
             logger=logger,
         ) as socket:
-            _session(socket)
+            _session(socket, voice)
+            instructions = _INSTRUCTIONS
+            if direction:
+                instructions += "\nApply these notes only to delivery, preserving every word: " + direction
             for chunk in _chunks(text):
                 if chunk.strip():
-                    _encode(encoder, output, _narrate(socket, chunk))
+                    _encode(encoder, output, _narrate(socket, chunk, instructions))
     except invalid_status as error:
         if error.response.status_code in {401, 403}:
             message = "OpenAI Realtime rejected the API key or model access."

@@ -37,6 +37,8 @@ class NotebookPackageTest(unittest.TestCase):
             wheel = next(artifacts.glob('*.whl'))
             sdist = next(artifacts.glob('*.tar.gz'))
             added = {
+                'src/novel_creator/audiobook_settings.py': 'novel_creator/audiobook_settings.py',
+                'adapters/codex/skills/novel-audiobook/SKILL.md': 'novel_creator/codex/skills/novel-audiobook/SKILL.md',
                 'src/novel_creator/debug.py': 'novel_creator/debug.py',
                 'src/novel_creator/project_config.py': 'novel_creator/project_config.py',
                 'workflows/debugging.md': 'novel_creator/workflows/debugging.md',
@@ -67,9 +69,9 @@ class NotebookPackageTest(unittest.TestCase):
                     self.assertIsNotNone(stream, member)
                     with stream:
                         self.assertEqual(stream.read(), (checkout / source).read_bytes(), member)
-                plugin = prefix + '/plugins/novel-creator/skills/novel-retro/SKILL.md'
-                self.assertEqual(archive.extractfile(plugin).read(),
-                                 (checkout / 'plugins/novel-creator/skills/novel-retro/SKILL.md').read_bytes())
+                for skill in ('novel-retro', 'novel-audiobook'):
+                    plugin = f'plugins/novel-creator/skills/{skill}/SKILL.md'
+                    self.assertEqual(archive.extractfile(prefix + '/' + plugin).read(), (checkout / plugin).read_bytes())
             for label, archive in [('wheel', wheel), ('sdist', sdist)]:
                 with self.subTest(artifact=label):
                     area = scratch / label
@@ -99,6 +101,9 @@ class NotebookPackageTest(unittest.TestCase):
                     legacy_preference = json.loads(run([python, '-I', legacy / '.novel-creator/run.py',
                         'debug', 'preference', '--novel', legacy, '--json'], cwd=area, env=env))
                     self.assertEqual(legacy_preference, {'ok': True, 'data': {'enabled': False}})
+                    audiobook_skill = '.agents/skills/novel-audiobook/SKILL.md'
+                    self.assertIn(audiobook_skill, json.loads((legacy / '.novel-creator/manifest.json').read_bytes())['checksums'])
+                    self.assertIn('audiobook configure', (legacy / audiobook_skill).read_text(encoding='utf-8'))
                     legacy_skill = legacy / '.agents/skills/novel-retro/SKILL.md'
                     self.assertTrue(legacy_skill.is_file())
                     self.assertTrue((legacy / '.novel-creator/workflows/retrospective.md').is_file())

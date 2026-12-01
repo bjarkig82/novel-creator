@@ -37,11 +37,11 @@ class AudiobookCLI(unittest.TestCase):
         self.enterContext(patch('novel_creator.audiobook_audio.require_audio_dependencies'))
 
     @staticmethod
-    def write_audio(key, text, stream):
+    def write_audio(key, text, stream, **settings):
         stream.write(('Audio for ' + text).encode('utf-8'))
 
-    def run_cli(self, *paths):
-        args = ['audiobook', 'generate', '--novel', str(self.root), '--json']
+    def run_cli(self, *paths, flags=()):
+        args = ['audiobook', 'generate', '--novel', str(self.root), '--json', *flags]
         for path in paths:
             args += ['--chapter', path]
         with contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()) as stderr:
@@ -70,6 +70,41 @@ class AudiobookCLI(unittest.TestCase):
         self.assertEqual(git(self.root, 'rev-parse', 'HEAD'), self.head)
         self.assertEqual(git(self.root, 'ls-files', '--stage'), staged)
         self.assertEqual(git(self.root, 'status', '--porcelain'), f'MM {FIRST}')
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the audiobook extra')
+    def test_project_defaults_and_independent_one_off_overrides(self):
+        config = self.root / '.novel'
+        original = config.read_bytes()
+        cases = (
+            (b'', (), 'marin', None),
+            (b'AUDIOBOOK_VOICE=cedar\n', (), 'cedar', None),
+            (b'AUDIOBOOK_DIRECTION="Quietly."\n', (), 'marin', 'Quietly.'),
+            (b'AUDIOBOOK_VOICE=cedar\nAUDIOBOOK_DIRECTION=Quickly.\n',
+             ('--direction', 'Read slowly.'), 'cedar', 'Read slowly.'),
+            (b'AUDIOBOOK_VOICE=cedar\nAUDIOBOOK_DIRECTION=Quickly.\n',
+             ('--voice', 'sage'), 'sage', 'Quickly.'),
+        )
+        for settings, flags, voice, direction in cases:
+            with self.subTest(settings=settings, flags=flags):
+                config.write_bytes(original + settings)
+                code, result, _ = self.run_cli(FIRST, flags=flags)
+                self.assertEqual(code, 0, result)
+                self.assertEqual(self.speech.call_args.kwargs, {'voice': voice, 'direction': direction})
+                self.assertEqual(config.read_bytes(), original + settings)
+
+    def test_unknown_voice_or_ambiguous_config_fails_privately_before_narration(self):
+        config = self.root / '.novel'
+        original = config.read_bytes()
+        for settings, flags in ((b'', ('--voice', 'private-invalid-value')),
+                                (b'AUDIOBOOK_VOICE=private-invalid-value', ()),
+                                (b'AUDIOBOOK_DIRECTION="private-invalid-value', ()),
+                                (b'AUDIOBOOK_VOICE=marin\nAUDIOBOOK_VOICE=cedar', ())):
+            config.write_bytes(original + settings)
+            code, result, err = self.run_cli(FIRST, flags=flags)
+            self.assertNotEqual(code, 0)
+            self.assertNotIn('private-invalid-value', str(result) + err)
+        self.speech.assert_not_called()
+        self.assertFalse((self.root / 'audiobook').exists())
 
     def test_invalid_selection_fails_before_narration(self):
         for paths in ((FIRST, FIRST), (FIRST, 'manuscript/history/older.md'),
@@ -184,7 +219,7 @@ class AudiobookCLI(unittest.TestCase):
         previous.parent.mkdir(parents=True)
         previous.write_bytes(b'previous audio')
 
-        def fail_second(key, text, stream):
+        def fail_second(key, text, stream, **settings):
             self.write_audio(key, text, stream)
             if 'Þóra' in text:
                 raise ToolError(5, 'OpenAI Realtime disconnected during narration.')

@@ -96,7 +96,7 @@ class PluginBundleTests(unittest.TestCase):
                                        'novel-character', 'novel-character-develop', 'novel-side-character',
                                        'novel-plot', 'novel-setting', 'novel-agent', 'novel-research',
                                        'novel-scene', 'novel-chapter', 'novel-review', 'novel-clarify',
-                                       'novel-analyze', 'novel-help', 'novel-retro')})
+                                       'novel-analyze', 'novel-help', 'novel-retro', 'novel-audiobook')})
                     if suffix == 'marketplace':
                         self.assertIn('.agents/plugins/marketplace.json', names)
                         self.assertIn('.claude-plugin/marketplace.json', names)
@@ -149,7 +149,7 @@ class PluginBundleTests(unittest.TestCase):
                              'plugins/novel-creator/scripts/bootstrap.py', 'scripts/build_plugins.py',
                              '.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'):
                     self.assertIn(prefix + name, names)
-                self.assertEqual(sum('/plugins/novel-creator/skills/' in name and name.endswith('/SKILL.md') for name in names), 18)
+                self.assertEqual(sum('/plugins/novel-creator/skills/' in name and name.endswith('/SKILL.md') for name in names), 19)
                 for member in archive.getmembers():
                     self.assertFalse(member.issym() or member.islnk())
                     self.assertNotIn('..', Path(member.name).parts)

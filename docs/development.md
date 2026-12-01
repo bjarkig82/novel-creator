@@ -123,8 +123,8 @@ The current default outputs are
 `dist/novel-creator-marketplace-0.10.8.zip` (both catalogs and the plugin tree).
 Use `--output DIR` for a disposable destination. Both archives exclude runtime
 caches, credentials and bytecode. `tests.contract.test_plugin_bundle` checks
-manifest/version consistency, all eighteen entries (seventeen writing skills
-plus setup) and relative links, actual ZIP membership, wheel resources and
+manifest/version consistency, all nineteen entries (seventeen writing skills, audiobook configuration
+and setup) and relative links, actual ZIP membership, wheel resources and
 source-distribution inputs; it also rebuilds the
 plugin from the extracted source distribution. Focused checks are:
 

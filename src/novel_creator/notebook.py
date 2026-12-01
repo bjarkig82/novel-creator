@@ -16,7 +16,7 @@ from .project_config import (PROJECT_CONFIG_NAME, append_project_config_ignore,
 _SKILLS = ('novel-outline', 'novel-book-idea', 'novel-premise',
            'novel-character', 'novel-character-develop', 'novel-plot', 'novel-setting', 'novel-agent',
            'novel-research', 'novel-scene', 'novel-chapter', 'novel-review',
-           'novel-clarify', 'novel-analyze', 'novel-help', 'novel-retro', 'novel-side-character')
+           'novel-clarify', 'novel-analyze', 'novel-help', 'novel-retro', 'novel-side-character', 'novel-audiobook')
 _WORKFLOWS = ('conversation.md', 'format.md', 'outline.md', 'brainstorming.md',
               'agents.md', 'manuscript.md', 'research.md', 'review.md',
               'clarify.md', 'analyze.md', 'help.md', 'character-development.md', 'debugging.md', 'retrospective.md',
