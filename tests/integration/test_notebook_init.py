@@ -267,6 +267,22 @@ class NotebookInitialization(unittest.TestCase):
         self.assertIn('prepared recap, any permitted owning-note write and its readback', guidance)
         self.assertIn('later summaries and handoffs', guidance)
 
+    def test_timeline_recap_and_summary_rules_reached_from_root(self):
+        self.initialize()
+        relative = '.novel-notebook/workflows/conversation.md'
+        self.assertIn(f'[conversation]({relative})', (self.target / 'AGENTS.md').read_text(encoding='utf-8'))
+        guidance = ' '.join((self.target / relative).read_text(encoding='utf-8').split())
+        for requirement in (
+                "If the character's opening attitude is unspecified, leave it open",
+                'the later change as distinct beats into the next recap',
+                'describe the beat as proposed while the owning item still says proposed',
+                'read back the authorized write',
+                "current owning item's identity, state and wording match that decision",
+                'check the whole working summary for mentions of that decision',
+                'Rewrite or remove every superseded current mention',
+                'Label any retained earlier account as historical'):
+            self.assertIn(requirement, guidance)
+
     def test_existing_empty_directory_is_preserved(self):
         self.target.mkdir()
         with self.assertRaises(ToolError):

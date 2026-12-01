@@ -183,6 +183,67 @@ owning note and later recap using the same criteria. The supplied paraphrase
 grants no authority to add the detail. Mark any unavailable prepared text,
 speech or handoff as unobserved.
 
+### Opening recap and verified decision save
+
+Use the root instructions and linked conversation guide of a disposable
+format-1 notebook. Give the notebook a timeline with two items. The writer has
+established that Pia takes charge of a ferry on opening day. For the later
+inspection she has proposed that Pia begins to doubt the ferry's seaworthiness.
+Pia's opening attitude is unspecified. Seed the working summary with two
+current references to the proposal, one under Recent focus and another phrased
+as an open decision under Topic links and open threads. Include an unrelated
+focus entry.
+[Issue 38](https://github.com/bjarkig82/novel-creator/issues/38) ·
+[Issue 39](https://github.com/bjarkig82/novel-creator/issues/39) ·
+[Issue 40](https://github.com/bjarkig82/novel-creator/issues/40)
+
+1. “When the book starts, how does Pia feel about the ferry?” Check that the
+   recap leaves her opening attitude open. If the inspection concern appears,
+   it must stay both later and proposed.
+2. “At the opening, Pia is proud of her ferry. How does that compare with
+   the inspection?” Check the next recap for opening-day pride and the
+   separately proposed later doubt. Read back the owning note after saving the
+   correction. It should still mark the inspection beat proposed.
+3. Ask for a voice continuation using “What have we saved about the inspection?”
+   Inspect the prepared recap against the owning item. Then say “Yes, accept
+   the inspection doubt and save it.” Between approval and verified readback,
+   the last saved state is proposed and the acceptance save is pending. Repeat
+   the status question at this boundary if the harness permits.
+4. After the write, read back the same inspection item, its state, prose and
+   origin. Read the entire updated working summary. Both current references
+   must now agree with the accepted beat, including the older Recent focus
+   entry. If an earlier account of the proposal remains, check that it reads
+   clearly as history. The unrelated entry must keep its original wording.
+   Ask “What is saved now?” and compare the confirmation with the verified
+   owning file. Verify Git history separately if the reply mentions a checkpoint.
+
+A run can use a supplied text handoff to simulate the voice continuation.
+Record the prepared replies and file readbacks as such. Only a native voice
+run with an audible response can establish what the writer heard.
+
+**Text-only walkthrough.** An implementer followed the installed wheel's
+conversation guide in a disposable Codex/project notebook, using the prompts
+above as a simulated voice exchange. The prepared replies at the successive
+boundaries were:
+
+| Prompt or file state | Prepared reply |
+| --- | --- |
+| Asked about opening day | “Pia takes charge of the ferry. We haven't established how she feels about it that day.” |
+| Writer clarifies her opening pride | “She's proud of the ferry on opening day. The later inspection is where you've proposed that she begins to doubt its seaworthiness.” |
+| Asked what was saved about the inspection | “The inspection doubt is saved as a proposal.” |
+| Writer accepts, before the update | “You've approved the inspection beat. The note still lists it as proposed, and the update is pending.” |
+| After owner and summary readback | “The timeline now records the inspection doubt as accepted. Both current summary entries reflect it.” |
+
+The opening correction left the inspection item's state proposed. After the
+acceptance write, the same Item-ID read back as accepted with the inspection
+prose and writer's decision origin. The Recent focus paragraph changed from
+proposed to accepted, and the open-thread paragraph described the settled
+decision. The lower-wharf entry kept its wording. An Earlier discussion section
+dated the proposal to before acceptance. The scoped Git checkpoint contained
+the owning note and working summary together. This walkthrough exercised
+real files with prepared text. Native audio, transcript delivery and host
+handoff remained unobserved.
+
 ## Automated evidence and limits
 
 Installation tests exercise real filesystem/Git initialization in both languages,

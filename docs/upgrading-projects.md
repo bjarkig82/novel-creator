@@ -236,12 +236,25 @@ Use the [legacy writing workflows](../workflows/everyday-writing.md) in a legacy
 
 ### Refresh current-source notebook conversation guidance
 
-The conversation guidance is available in the published 0.10.7 package. For
-an existing format-1 notebook, follow the [0.10.7 notebook upgrade](#upgrade-to-0107).
-For validation with a current-source build in a disposable format-1 notebook,
-run the same preview and apply commands with that build's interpreter. Review
-the proposed paths, inspect the refreshed guide and reload it in the host after
-applying.
+The current source adds guidance for opening-scene recaps, voice save
+confirmations and superseded summary entries. Install the build containing
+these changes in a Python environment outside the book. New format-1 notebooks
+receive the guide from `novel-creator notebook init`. For an existing format-1
+notebook, including a 0.10.8 project, use that environment's CLI. All notebook
+host and skill layouts support this procedure.
+
+```text
+novel-creator retro issue setup --novel BOOK --json
+novel-creator retro issue setup --novel BOOK --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD --json
+```
+
+Review the changed paths and any [custom workflow conflicts](#review-workflow-conflicts)
+before applying the returned preview ID and HEAD. In an otherwise current
+0.10.8 notebook, the only change is `.novel-notebook/workflows/conversation.md`.
+Inspect that guide and reread the book's root instructions and linked guide in
+Codex or Claude Code. The update makes no story edit or Git checkpoint. The
+working-summary and owning-note guidance applies to Markdown notebooks. Legacy
+novels use their own [writing workflow](../workflows/everyday-writing.md).
 
 ## Live debug snapshots and local retrospectives in 0.10.5
 
