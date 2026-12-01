@@ -4,7 +4,7 @@ Read the notes for each version to understand its changes, compatibility and
 upgrade considerations. Candidate notes describe planned changes and do not
 establish that the package is available on PyPI.
 
-- [0.10.9](0.10.9.md) — **unpublished candidate**. Configurable chapter narration, migrated notebooks, and verified timeline recaps and guide updates.
+- [0.10.9](0.10.9.md) — **published 2026-12-01**. Configurable chapter narration, migrated notebooks, and verified timeline recaps and guide updates.
 - [0.10.8](0.10.8.md) — **published 2026-11-30**. Chapter audiobooks and private project settings for automatic debugging.
 - [0.10.7](0.10.7.md) — **published 2026-11-26**. Debug status across retained formats, compact issue receipts, individual finding status, and notebook guidance for timeline details and deferred checkpoints.
 - [0.10.6](0.10.6.md) — **published 2026-11-24**. Earlier duplicate checks, connector publication, scoped timeline recaps, delegated character proposals and read-only notebook index checks.

@@ -114,9 +114,11 @@ In legacy books, identify the saved chapter paths under `manuscript/`. If a run
 stops partway through, its result lists the completed files and identifies the
 failed chapter.
 
-### Voice and delivery in the development build
+<a id="voice-and-delivery-in-the-development-build"></a>
 
-In the unpublished 0.10.9 candidate, run `audiobook setup` for commented
+### Voice and delivery
+
+In 0.10.9, run `audiobook setup` for commented
 examples in `.novel`. Set `AUDIOBOOK_VOICE` for the book's narrator and
 `AUDIOBOOK_DIRECTION` for delivery notes. Use one assignment per line.
 

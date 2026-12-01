@@ -1,13 +1,12 @@
 # Marketplace setup for new notebooks
 
-The source plugin targets the **unpublished 0.10.9 candidate**. For production,
-use the published plugin from the `v0.10.8` tag. Use the matching local 0.10.9
-wheel to try the candidate. [Candidate notes](releases/0.10.9.md) ·
+The **0.10.9 plugin** is available from the annotated `v0.10.9` source tag.
+The matching Python package is available on PyPI. [Release notes](releases/0.10.9.md) ·
 [Project upgrades](upgrading-projects.md#upgrade-to-0109)
 
-The development plugin has nineteen entries. Alongside setup and the seventeen
+The 0.10.9 plugin has nineteen entries. Alongside setup and the seventeen
 writing entries, `novel-audiobook` helps choose and save narration defaults
-when used with a matching development build.
+when used with the matching 0.10.9 CLI.
 The bootstrap requests the exact installed plugin manifest version from PyPI; `--wheel` remains available
 for explicit matching local-artifact validation. Existing plugin books need the
 [explicit resource updates](upgrading-projects.md) after updating/enabling the
@@ -42,11 +41,11 @@ instructions and [supported update paths](upgrading-projects.md).
 
 ## Install the plugin
 
-For the published 0.10.8 plugin, clone the tagged marketplace to a separate
+For the 0.10.9 plugin, clone the tagged marketplace to a separate
 folder. Use its full absolute path when adding it to either host.
 
 ```text
-git clone --depth 1 --branch v0.10.8 https://github.com/bjarkig82/novel-creator.git /absolute/path/to/marketplace
+git clone --depth 1 --branch v0.10.9 https://github.com/bjarkig82/novel-creator.git /absolute/path/to/marketplace
 ```
 
 In Codex CLI 0.163.0 the install command is `plugin add`.
@@ -68,9 +67,9 @@ plugin does not prove the matching Python package has been published.
 
 The permanent plugin name is `novel-creator` and the catalog is
 `novel-creator-marketplace`. Enable the plugin in your actual host and inspect
-its available skills. The 0.10.8 plugin contains `setup` and seventeen
-writing entries; the six writing roles are installed in the book during setup, so the plugin inventory
-itself can report zero agents. Expected writing invocation syntax is Codex
+its available skills. The 0.10.9 plugin contains `setup`, seventeen
+writing entries and `novel-audiobook`. Setup installs the six writing roles in
+the book, so the plugin inventory itself can report zero agents. Expected writing invocation syntax is Codex
 `$novel-creator:novel-help` and Claude Code `/novel-creator:novel-help`.
 Native menu discovery and these invocations still need confirmation in the
 target hosts. Ordinary conversation can continue after setup.
