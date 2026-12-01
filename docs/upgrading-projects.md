@@ -5,6 +5,65 @@ instructions require an explicit project update as well. Keep the configured
 Python environment outside the novel and open the intended novel folder in Codex.
 Do not initialize over an existing novel or convert formats to obtain a skill.
 
+## Upgrade to 0.10.9
+
+[0.10.9](releases/0.10.9.md) is an unpublished candidate. **After publication**,
+install it in an external Python 3.11+ environment with Git 2.39+. The second
+command includes the optional narration dependencies.
+
+```text
+python -m pip install --upgrade novel-creator==0.10.9
+python -m pip install --upgrade 'novel-creator[audiobook]==0.10.9'
+```
+
+**New books.** Initialize a legacy novel with `novel-creator init NAME` or
+a Markdown notebook with `novel-creator notebook init NAME`. Project-managed
+books receive the audiobook configuration skill at initialization. Plugin-managed
+notebooks use the matching plugin's skill. New notebooks receive the updated
+conversation guide. Run `novel-creator audiobook setup --novel BOOK` when you
+want the commented narration settings in the local `.novel` file.
+
+**Existing legacy novel.** Use the external 0.10.9 interpreter as `CONTROLLER`,
+your installed book interpreter as `RUNTIME`, and the book folder as `BOOK`.
+After publication, preview the framework update and review its paths. Apply it
+with that preview's ID and HEAD. Then run audiobook setup from the 0.10.9
+environment.
+
+```text
+CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version 0.10.9 --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version 0.10.9 --expected-head REVIEWED_HEAD --json
+novel-creator audiobook setup --novel BOOK
+```
+
+The updater installs the pinned skill and runtime in a framework commit and
+preserves story history and unrelated staging. Audiobook setup adds missing
+routing to custom instructions and local settings examples. If you already
+ran audiobook setup, review and commit intended changes to `AGENTS.md` and
+`.gitignore` before the framework preview.
+
+**Existing format-1 notebook.** From the 0.10.9 environment, review and apply
+the conversation guide update, then run audiobook setup. Use the returned ID
+and HEAD. For a customized guide, review the [guide conflict choices](#review-workflow-conflicts).
+
+```text
+novel-creator retro issue setup --novel BOOK --json
+novel-creator retro issue setup --novel BOOK --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD --json
+novel-creator audiobook setup --novel BOOK
+```
+
+For a migrated notebook that retains its legacy directory, add
+`--format novel-notebook` to the audiobook command. Verify the project's
+format before selecting it. Project-managed notebook setup installs the skill
+for each selected host. For a plugin-managed notebook, enable the matching
+0.10.9 plugin in the host. Notebook updates leave resource changes in the
+working tree and preserve story files, history and unrelated staging. The
+conversation and guide-preservation changes apply to Markdown notebooks.
+
+Reopen the project in Codex or Claude Code and reread the active root
+instructions and conversation guide. Inspect the installed or enabled
+`novel-audiobook` skill and reload skills before using it.
+[Voice and delivery](functionality.md#voice-and-delivery-in-the-development-build)
+
 ## Upgrade to 0.10.8
 
 Install [0.10.8](releases/0.10.8.md), published on 2026-11-30, in a Python
@@ -112,9 +171,8 @@ preserves staging and keeps `.novel` ignored. Edited or redirected skill files
 and customized audiobook blocks require manual reconciliation.
 
 For an **existing legacy book**, the companion skill belongs to the pinned
-framework bundle. Once a release containing the skill is published, first
-preview and apply the [legacy framework update](#upgrade-to-0108) with that
-release's version. This creates a framework commit. Then run
+framework bundle. After 0.10.9 is published, first
+preview and apply the [0.10.9 legacy framework update](#upgrade-to-0109). This creates a framework commit. Then run
 `novel-creator audiobook setup --novel BOOK` to add the local settings examples
 and any missing routing. If you already ran setup, review and commit its
 intended changes to `AGENTS.md` and `.gitignore` before the framework preview.
@@ -361,7 +419,7 @@ the full shipped Markdown as `replacement`, rendered for the notebook's host
 and skill source. The `data.changes` list shows other pending updates. Setup
 refuses to apply any changes while a workflow conflict remains.
 
-Source builds after 0.10.8 also list guides eligible for carry-forward under
+The 0.10.9 candidate also lists guides eligible for carry-forward under
 `data.local_guides`. For each one, setup found a recognized shipped snapshot
 in the notebook's first-parent Git history at that path. Its bytes match the
 incoming guide for this host and skill source after normalizing checkout line

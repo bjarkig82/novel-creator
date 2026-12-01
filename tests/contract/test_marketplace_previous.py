@@ -44,7 +44,9 @@ class MarketplacePreviousTests(unittest.TestCase):
                 features.check_legacy_routing(root)
 
     def test_both_public_sources_fail_closed_on_a_corrupt_local_wheel(self):
-        self.assertEqual(set(previous.PUBLIC_WHEELS), {'0.7.2', '0.8.0', '0.9.0', '0.10.0', '0.10.1', '0.10.2', '0.10.3', '0.10.4'})
+        self.assertEqual(set(previous.PUBLIC_WHEELS), {'0.7.2', '0.8.0', '0.9.0', '0.10.0', '0.10.1', '0.10.2', '0.10.3', '0.10.4', '0.10.8'})
+        self.assertEqual(previous.PUBLIC_WHEELS['0.10.8'][1],
+                         '35d144c8f196fd90e60917cc7557cd6e3e41f0dad113385dc88627b402c219e3')
         self.assertEqual(previous.PUBLIC_WHEELS['0.10.4'][1],
                          'dc5988f53929ae2783169408fcab35e21305123434b305735a6ea6e38bf2bad3')
         self.assertEqual(previous.PUBLIC_WHEELS['0.10.3'][1],
@@ -73,8 +75,8 @@ class MarketplacePreviousTests(unittest.TestCase):
                           ('0.9.0', False), ('0.9.0', True), ('0.10.0', False), ('0.10.0', True),
                           ('0.10.1', False), ('0.10.1', True), ('0.10.2', False), ('0.10.2', True),
                           ('0.10.3', False), ('0.10.3', True),
-                          ('0.10.4', False), ('0.10.4', True)])
-        self.assertEqual(len(report.call_args.args[1]['checks']), 16)
+                          ('0.10.4', False), ('0.10.4', True), ('0.10.8', False), ('0.10.8', True)])
+        self.assertEqual(len(report.call_args.args[1]['checks']), 18)
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/package-release.yml').read_text()
         self.assertIn('tests/verify_marketplace_previous.py --wheel candidate/*.whl --sdist candidate/*.tar.gz', workflow)
 

@@ -6,11 +6,10 @@ for new format-1 notebooks, and `novel-audiobook` for choosing narration
 settings with the matching development CLI.
 The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
 
-This plugin targets 0.10.8, published on PyPI on 2026-11-30. Existing books
-can add audiobook routing and refresh their automatic debugging guidance
-through the project upgrade steps.
-[0.10.8 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md) ·
-[Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0108)
+This plugin targets the unpublished 0.10.9 candidate. Use a matching local
+wheel before publication. The tagged 0.10.8 plugin is the latest published
+version. [0.10.9 candidate notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.9.md) ·
+[Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0109)
 
 Historical version 0.9.0 was verified published on PyPI, 2026-11-12. Its
 [GitHub release](https://github.com/bjarkig82/novel-creator/releases/tag/v0.9.0)

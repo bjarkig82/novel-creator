@@ -100,6 +100,7 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
+- [0.10.9 candidate notes and upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.9.md) — unpublished.
 - [Novel Creator 0.10.8 on PyPI](https://pypi.org/project/novel-creator/0.10.8/)
 - [0.10.8 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.8.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)

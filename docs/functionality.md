@@ -116,7 +116,7 @@ failed chapter.
 
 ### Voice and delivery in the development build
 
-In a build that includes narration settings, run `audiobook setup` for commented
+In the unpublished 0.10.9 candidate, run `audiobook setup` for commented
 examples in `.novel`. Set `AUDIOBOOK_VOICE` for the book's narrator and
 `AUDIOBOOK_DIRECTION` for delivery notes. Use one assignment per line.
 

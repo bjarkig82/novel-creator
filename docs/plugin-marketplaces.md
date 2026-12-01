@@ -1,8 +1,9 @@
 # Marketplace setup for new notebooks
 
-The plugin manifest targets **0.10.8, published on 2026-11-30**. Use the
-plugin from the `v0.10.8` tag. [Release notes](releases/0.10.8.md) ·
-[Project upgrades](upgrading-projects.md#upgrade-to-0108)
+The source plugin targets the **unpublished 0.10.9 candidate**. For production,
+use the published plugin from the `v0.10.8` tag. Use the matching local 0.10.9
+wheel to try the candidate. [Candidate notes](releases/0.10.9.md) ·
+[Project upgrades](upgrading-projects.md#upgrade-to-0109)
 
 The development plugin has nineteen entries. Alongside setup and the seventeen
 writing entries, `novel-audiobook` helps choose and save narration defaults
@@ -95,7 +96,7 @@ marketplace archive by absolute path in a test host. Supply the corresponding
 wheel to its installed bootstrap.
 
 ```text
-python /absolute/path/to/plugin/scripts/bootstrap.py --wheel /absolute/path/to/novel_creator-0.10.8-py3-none-any.whl --novel "/path/to/My Novel"
+python /absolute/path/to/plugin/scripts/bootstrap.py --wheel /absolute/path/to/novel_creator-0.10.9-py3-none-any.whl --novel "/path/to/My Novel"
 ```
 
 Here `/absolute/path/to/plugin` is the installed plugin directory, not the

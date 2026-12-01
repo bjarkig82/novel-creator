@@ -37,6 +37,8 @@ PUBLIC_WHEELS = {
                '097e9d093424a04fdf0d50fcfbc47c3ed7fd0e6d4d081167b3a78cda497ce4d6'),
     '0.9.0': ('novel_creator-0.9.0-py3-none-any.whl',
               '59050772544faa3056fa173f06c7c410e5f07e352fdad38d41bf88185e86667f'),
+    '0.10.8': ('novel_creator-0.10.8-py3-none-any.whl',
+               '35d144c8f196fd90e60917cc7557cd6e3e41f0dad113385dc88627b402c219e3'),
     '0.10.4': ('novel_creator-0.10.4-py3-none-any.whl',
                'dc5988f53929ae2783169408fcab35e21305123434b305735a6ea6e38bf2bad3'),
     '0.10.3': ('novel_creator-0.10.3-py3-none-any.whl',
@@ -177,7 +179,7 @@ def verify(*, plugin, wheel, previous=None, source_version=PREVIOUS_VERSION, sdi
                     'notebooks': verify_feature_upgrade(python, old_product, old_cli, scratch, env),
                     'legacy': verify_debug_legacy(python, source, wheel, scratch, env, runtime['version'],
                                                   source_version=source_version)}
-        if source_version in ('0.10.0', '0.10.2', '0.10.3', '0.10.4'):
+        if source_version in ('0.10.0', '0.10.2', '0.10.3', '0.10.4', '0.10.8'):
             source = previous_wheel(scratch, previous or (scratch / PUBLIC_WHEELS[source_version][0]),
                                     version=source_version)
             return {'ok': True, 'source_sha256': PUBLIC_WHEELS[source_version][1],
@@ -307,6 +309,57 @@ print(json.dumps(exercise(sys.executable,Path(sys.argv[2]),Path(sys.argv[3]),dic
     return cases
 
 
+def verify_audiobook_upgrade(python, old_product, old_cli, scratch, env):
+    """Upgrade the previous public notebook with both hosts and both skill delivery modes."""
+    try:
+        from tests.session_guidance_checks import prepare_retro, check_links
+    except ModuleNotFoundError:
+        from session_guidance_checks import prepare_retro, check_links
+
+    cases = []
+    conversation = '.novel-notebook/workflows/conversation.md'
+    for source, language in (('project', 'en'), ('plugin', 'is')):
+        book = scratch / ('Previous ' + source)
+        fresh = scratch / ('Fresh ' + source)
+        cli = [python, '-I', '-B', '-m', 'novel_creator']
+        for path, command in ((book, [python, '-I', '-B', '-c', old_cli, old_product]), (fresh, cli)):
+            run([*command, 'notebook', 'init', path.name, '--path', path, '--host', 'both',
+                 '--skill-source', source, '--language', language, '--json'], cwd=scratch, env=env)
+        _, _, index, head = prepare_retro(python, book, fresh, env, host='both', source=source,
+                                          expected_changes={conversation})
+        require((book / conversation).read_bytes() == (fresh / conversation).read_bytes(),
+                'Conversation update differs from fresh notebook')
+        archive = book / '.novel-creator/retained.txt'
+        archive.parent.mkdir()
+        archive.write_bytes(b'Retained history')
+        command = [*cli, 'audiobook', 'setup', '--novel', book, '--format', 'novel-notebook', '--json']
+        before = snapshot(book)
+        changed = set(json.loads(run(command, cwd=scratch, env=env))['data']['changed_paths'])
+        expected = {'.novel', 'AGENTS.md', 'CLAUDE.md'}
+        for directory in ('.agents', '.claude'):
+            skill = directory + '/skills/novel-audiobook/SKILL.md'
+            if source == 'project':
+                expected.add(skill)
+                require((book / skill).read_bytes() == (fresh / skill).read_bytes(), 'Wrong audiobook skill')
+            else:
+                require(not (book / skill).exists(), 'Plugin notebook received a duplicate skill')
+        after = snapshot(book)
+        require(changed == expected == {path for path in before.keys() | after.keys()
+                                        if before.get(path) != after.get(path)}, 'Unexpected audiobook setup writes')
+        for guide in ('AGENTS.md', 'CLAUDE.md'):
+            raw = (book / guide).read_bytes()
+            require(b'novel-audiobook' in raw and b'Preserve exact writer directions.' in raw,
+                    'Missing audiobook routing or custom instructions')
+        require(b'# AUDIOBOOK_DIRECTION=' in (book / '.novel').read_bytes(), 'Missing settings examples')
+        require((book / '.git/index').read_bytes() == index and
+                run(['git', '-C', book, 'rev-parse', 'HEAD'], env=env, cwd=scratch) == head,
+                'Audiobook setup changed staging or history')
+        require(not json.loads(run(command, cwd=scratch, env=env))['data']['changed_paths'], 'Setup retry wrote files')
+        check_links(book)
+        cases.append(dict(host='both', skill_source=source, language=language, conversation=True, audiobook=True))
+    return cases
+
+
 def verify_session_upgrade(python, old_product, old_cli, scratch, env, *, source_version='0.10.0'):
     """Frozen public notebooks and actual candidate new setup, all twelve layouts."""
     try:
@@ -317,6 +370,8 @@ def verify_session_upgrade(python, old_product, old_cli, scratch, env, *, source
         from feature_upgrade_checks import check_features, feature_paths
     target = json.loads(run([python, '-I', '-c',
         'import json,novel_creator;print(json.dumps(novel_creator.__version__))'], env=env, cwd=scratch))
+    if source_version == '0.10.8':
+        return verify_audiobook_upgrade(python, old_product, old_cli, scratch, env)
     cases = []
     for host in ('codex', 'claude', 'both'):
         for source in ('project', 'plugin'):
@@ -490,6 +545,13 @@ def checked_book(*args, **kwargs):
    assert entry.is_file()
    for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', entry.read_text(encoding='utf-8')):
     assert (entry.parent / link).is_file()
+  if sys.argv[6] == '0.10.8':
+   skill = book.root / '.agents/skills/novel-audiobook/SKILL.md'
+   assert skill.is_file() and b'audiobook configure' in skill.read_bytes()
+   from novel_creator.audiobook_project import setup
+   setup(book.root)
+   assert b'novel-audiobook' in (book.root / 'AGENTS.md').read_bytes()
+   assert b'# AUDIOBOOK_VOICE=' in (book.root / '.novel').read_bytes()
   if sys.argv[6] in ('0.10.1', '0.10.2'):
    from tests.feature_upgrade_checks import check_legacy_features
    check_legacy_features(book.root)
@@ -720,6 +782,7 @@ def main():
     parser.add_argument('--previous-0102-wheel', type=Path, help='Local hash-verified public 0.10.2 wheel')
     parser.add_argument('--previous-0103-wheel', type=Path, help='Local hash-verified public 0.10.3 wheel')
     parser.add_argument('--previous-0104-wheel', type=Path, help='Local hash-verified public 0.10.4 wheel')
+    parser.add_argument('--previous-0108-wheel', type=Path, help='Local hash-verified public 0.10.8 wheel')
     parser.add_argument('--sdist', type=Path, help='Also test installation from the exact candidate sdist')
     parser.add_argument('--report', type=Path, required=True, help='Success JSON report destination')
     args = parser.parse_args()
@@ -727,7 +790,8 @@ def main():
     for source_version, previous in (('0.7.2', args.previous_wheel), ('0.8.0', args.previous_080_wheel),
                                      ('0.9.0', args.previous_090_wheel), ('0.10.0', args.previous_0100_wheel),
                                      ('0.10.1', args.previous_0101_wheel), ('0.10.2', args.previous_0102_wheel),
-                                     ('0.10.3', args.previous_0103_wheel), ('0.10.4', args.previous_0104_wheel)):
+                                     ('0.10.3', args.previous_0103_wheel), ('0.10.4', args.previous_0104_wheel),
+                                     ('0.10.8', args.previous_0108_wheel)):
         for sdist in ((None, args.sdist.resolve()) if args.sdist else (None,)):
             reports.append(verify(plugin=args.plugin.resolve(), wheel=args.wheel.resolve(),
                                   previous=previous, source_version=source_version, sdist=sdist))
