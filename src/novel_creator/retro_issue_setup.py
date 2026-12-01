@@ -12,7 +12,8 @@ import tempfile
 from .cli import ToolError
 from .project_config import (PROJECT_CONFIG_NAME, append_project_config_ignore,
                              ensure_project_config, validate_project_config)
-from .retro_issue_provenance import KNOWN, PREVIOUS_PROJECT_SKILLS, SESSION_BLOCKS
+from .retro_issue_provenance import (KNOWN, PREVIOUS_PROJECT_SKILLS, SESSION_BLOCKS,
+                                     SHIPPED_GUIDES_0108)
 
 START = '<!-- novel-creator:issue-retro:start -->'
 END = '<!-- novel-creator:issue-retro:end -->'
@@ -94,13 +95,17 @@ def setup(args):
     if not root.is_dir() or not (root / '.git').is_dir():
         raise ToolError(3, 'Issue setup requires an independent format-1 notebook Git root; legacy novels use framework update')
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS='0', GIT_TERMINAL_PROMPT='0')
+    env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1', GIT_CONFIG_NOSYSTEM='1',
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS='0', GIT_TERMINAL_PROMPT='0')
 
-    def git(*argv):
+    def git_bytes(*argv):
         result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-C', str(root), *argv], env=env, capture_output=True)
         if result.returncode:
-            raise ToolError(3, 'Cannot inspect notebook Git identity')
-        return result.stdout.decode('utf-8').strip()
+            raise ToolError(3, 'Cannot inspect notebook Git repository')
+        return result.stdout
+
+    def git(*argv):
+        return git_bytes(*argv).decode('utf-8').strip()
 
     if (Path(git('rev-parse', '--show-toplevel')).resolve() != root
             or Path(git('rev-parse', '--absolute-git-dir')).resolve() != root / '.git'
@@ -138,15 +143,54 @@ def setup(args):
     config_exists = validate_project_config(root)
     desired = {}
     conflicts = {}
+    selected_guides = set(getattr(args, 'preserve_guide', ()))
+    local_guides = {}
+
+    def unchanged_baseline(relative, filename, target_digest):
+        shipped = SHIPPED_GUIDES_0108.get(filename, {})
+        if target_digest != shipped.get((host, source)):
+            return None
+        # Follow just this guide on the current branch. A deletion, type change
+        # or different recognized release ends the search for its baseline.
+        recognized = KNOWN[filename].union(shipped.values())
+        revisions = git('rev-list', '--first-parent', '--full-history', '--no-commit-header',
+                        '--format=%H %P', head, '--', relative)
+        for revision in revisions.splitlines():
+            commit, *parents = revision.split()
+            entry = git('ls-tree', commit, '--', relative)
+            if not entry.startswith(('100644 blob ', '100755 blob ')):
+                break
+            blob = entry.split()[2]
+            prior = git_bytes('cat-file', 'blob', blob).replace(b'\r\n', b'\n')
+            digest = hashlib.sha256(prior).hexdigest()
+            if digest == target_digest:
+                return commit
+            # A merge can introduce a custom guide from a different lineage.
+            if digest in recognized or len(parents) > 1:
+                break
+        return None
+
     workflows = files('novel_creator.notebook_resources').joinpath('workflows')
-    for name in ('retrospective', 'debugging', 'help', 'conversation'):
-        relative = '.novel-notebook/workflows/' + name + '.md'
-        raw = _host_text(workflows.joinpath(name + '.md').read_text(encoding='utf-8'), host, source).encode()
+    for filename in ('retrospective.md', 'debugging.md', 'help.md', 'conversation.md'):
+        relative = '.novel-notebook/workflows/' + filename
+        template = workflows.joinpath(filename).read_text(encoding='utf-8')
+        raw = _host_text(template, host, source).encode()
         original = inspect(relative)
         if original is not None:
             normalized = original.replace(b'\r\n', b'\n')
-            if normalized != raw and hashlib.sha256(normalized).hexdigest() not in KNOWN.get(name + '.md', ()):
-                conflicts[relative] = raw.decode('utf-8')
+            if normalized != raw and hashlib.sha256(normalized).hexdigest() not in KNOWN[filename]:
+                target_digest = hashlib.sha256(raw).hexdigest()
+                try:
+                    baseline = unchanged_baseline(relative, filename, target_digest)
+                except ToolError:
+                    # An unavailable history object leaves the ordinary conflict intact.
+                    baseline = None
+                if baseline:
+                    local_guides[relative] = dict(path=relative, baseline_commit=baseline,
+                                                  baseline_sha256=target_digest,
+                                                  preserved=relative in selected_guides)
+                if not baseline or relative not in selected_guides:
+                    conflicts[relative] = raw.decode('utf-8')
         desired[relative] = raw
     # Older supported notebooks may predate these linked writing guides.
     # Add missing trusted snapshots; existing custom prerequisite bytes stay put.
@@ -236,15 +280,23 @@ def setup(args):
     root_info = root.stat()
     git_info = (root / '.git').stat()
     binding = dict(root=str(root), root_identity=(root_info.st_dev, root_info.st_ino), git_identity=(git_info.st_dev, git_info.st_ino), head=head,
-                   config_exists=config_exists,
+                   config_exists=config_exists, preserve_guides=sorted(selected_guides),
+                   local_guides=local_guides,
                    inputs={p: None if value is None else [hashlib.sha256(value[0]).hexdigest(), value[1]] for p, value in sorted(inputs.items())},
                    outputs={p: hashlib.sha256(raw).hexdigest() for p, raw in sorted(desired.items())})
     preview = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+    if apply and (args.preview != preview or args.expected_head != head):
+        raise ToolError(3, 'Issue setup preview is stale; take a fresh preview')
+    unavailable = selected_guides - local_guides.keys()
+    if unavailable:
+        raise ToolError(3, 'Cannot preserve an unlisted guide. Review conflicts and verified baselines in a fresh preview.',
+                        affected_refs=sorted(unavailable))
     changes = [p for p, raw in desired.items()
-               if p not in conflicts and (inputs[p] is None or inputs[p][0] != raw)]
+               if p not in conflicts and p not in selected_guides and (inputs[p] is None or inputs[p][0] != raw)]
     planned_changes = changes if config_exists else [*changes, PROJECT_CONFIG_NAME]
     already_current = not (planned_changes or conflicts)
     result = dict(ready=already_current, applied=False, preview_id=preview, reviewed_head=head, changes=planned_changes,
+                  local_guides=list(local_guides.values()),
                   host=host, skill_source=source, novel_path=str(root), already_current=already_current,
                   next_action='Review this preview, then explicitly apply with its ID and HEAD. No story files, staging or commits are changed.')
     if not apply:
@@ -252,9 +304,12 @@ def setup(args):
         if conflicts:
             result['next_action'] = ('Reconcile the customized workflows using the shipped replacements '
                                      'and take a fresh preview before applying.')
+            if local_guides.keys() & conflicts.keys():
+                result['next_action'] += ' To keep a listed local guide, preview again with --preserve-guide PATH.'
+        elif selected_guides:
+            result['next_action'] = ('Review the changes and local guides. Apply with the same '
+                                     '--preserve-guide selections, preview ID and HEAD.')
         return result
-    if args.preview != preview or args.expected_head != head:
-        raise ToolError(3, 'Issue setup preview is stale; take a fresh preview')
     if conflicts:
         raise ToolError(3, 'Customized notebook workflows block setup. Reconcile them and take a fresh preview.',
                         affected_refs=list(conflicts))
