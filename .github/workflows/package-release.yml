@@ -81,9 +81,9 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    # Bounded hang protection: measured Windows full suite plus upgrade/artifact
-    # checks exceeded 90m; allow 120m for the complete qualification matrix.
-    timeout-minutes: 120
+    # Windows reached the two-hour limit in full qualification after the
+    # previous-release upgrade checks. Leave time for the final artifact checks.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 180 || 120 }}
     defaults:
       run:
         shell: bash
