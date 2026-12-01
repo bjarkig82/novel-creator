@@ -6,7 +6,7 @@ from .cli import ToolError
 from .project_config import ProjectConfigError
 
 
-# Built-in voices for the Realtime API (distinct from the Speech API).
+# Realtime voices: https://developers.openai.com/api/docs/guides/realtime-conversations
 VOICES = ('alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar')
 DEFAULT_VOICE = 'marin'
 EXAMPLES = {

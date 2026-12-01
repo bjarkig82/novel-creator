@@ -1,5 +1,6 @@
 """Identify initialized books and add local audiobook routing on request."""
 
+from contextlib import contextmanager
 import hashlib
 from importlib.resources import files
 import os
@@ -170,9 +171,13 @@ def require_local_path(root, relative):
     _require_ignored(root, relative)
 
 
+def _is_ignored(root, relative):
+    return _git(root, '-c', 'core.excludesFile=' + os.devnull, 'check-ignore', '--no-index', '--',
+                relative, codes=(0, 1)).returncode == 0
+
+
 def _require_ignored(root, relative):
-    if _git(root, '-c', 'core.excludesFile=' + os.devnull, 'check-ignore', '--no-index', '--',
-            relative, codes=(0, 1)).returncode != 0:
+    if not _is_ignored(root, relative):
         raise ToolError(3, 'Audiobook files must be Git-ignored. Run audiobook setup and check the book ignore rules.')
 
 
@@ -304,11 +309,10 @@ def _replace(path, raw, original, info, *, private_directory=None):
         temporary.unlink(missing_ok=True)
 
 
-def _update_config(root, *, voice=None, direction=None, examples=False):
-    # Serialize cooperating writers and keep all private scratch data outside
-    # the worktree. Never include settings or credentials in command results.
-    project_config.validate_project_config(root)
-    require_local_path(root, '.novel')
+@contextmanager
+def _settings_lock(root):
+    # All cooperating settings writers share this lock. Private temporary data
+    # stays inside it, outside the worktree.
     lock = guard_path(root / '.git/novel-audiobook-settings.lock')
     try:
         lock.mkdir(mode=0o700)
@@ -316,30 +320,48 @@ def _update_config(root, *, voice=None, direction=None, examples=False):
         raise ToolError(3, 'Audiobook settings are locked. Wait for active setup/configure commands. If a command crashed, '
                         'see audiobook settings lock recovery in the project upgrade guide.') from None
     try:
-        path = root / '.novel'
-        original, info = _read_controlled(path, limit=project_config.AUDIOBOOK_CONFIG_LIMIT)
-        desired = audiobook_settings.update(original, voice=voice, direction=direction, examples=examples)
-        if len(desired) > project_config.AUDIOBOOK_CONFIG_LIMIT:
-            raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
-        if desired == original:
-            return False
-        require_local_path(root, '.novel')
-        _replace(path, desired, original, info, private_directory=lock)
-        storage.fsync_directory(root)
-        return True
+        yield lock
     finally:
         lock.rmdir()
+
+
+def _config_change(root, **settings):
+    project_config.validate_project_config(root)
+    require_local_path(root, '.novel')
+    original, info = _read_controlled(root / '.novel', limit=project_config.AUDIOBOOK_CONFIG_LIMIT)
+    desired = audiobook_settings.update(original, **settings)
+    if len(desired) > project_config.AUDIOBOOK_CONFIG_LIMIT:
+        raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
+    if desired != original:
+        return ('.novel', desired, original, info)
+    return None
+
+
+def _apply_change(root, change, changed, *, private_directory=None):
+    relative, desired, original, info = change
+    path = guard_path(root / relative)
+    if private_directory:
+        require_local_path(root, relative)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _replace(path, desired, original, info, private_directory=private_directory)
+    changed.append(relative)
+    storage.fsync_directory(path.parent)
 
 
 def configure(novel, *, book_format=None, voice=None, direction=None):
     if voice is None and direction is None:
         raise ToolError(2, 'Select --voice or --direction to save project narration defaults.')
     root = book_root(novel, book_format)
+    changed = []
     try:
-        changed = _update_config(root, voice=voice, direction=direction)
+        with _settings_lock(root) as lock:
+            plan = _config_change(root, voice=voice, direction=direction)
+            if plan:
+                _apply_change(root, plan, changed, private_directory=lock)
     except OSError:
-        raise ToolError(5, 'Could not update the book’s private narration settings.') from None
-    return {'changed_paths': ['.novel'] if changed else []}
+        raise ToolError(5, 'Could not finish updating the book’s private narration settings.',
+                        data={'changed_paths': changed}) from None
+    return {'changed_paths': changed}
 
 
 def _notebook_skills(root, hosts):
@@ -366,8 +388,9 @@ def setup(novel, book_format=None):
     root, instructions, hosts = _book(novel, book_format)
     if guard_path(root / 'audiobook').is_file():
         raise ToolError(3, 'Audiobook setup requires a local output directory path.')
-    project_config.validate_project_config(root)
+    config_exists = project_config.validate_project_config(root)
     changed = []
+    result = {'novel_path': str(root), 'changed_paths': changed}
     try:
         routing = _routing()
         planned = []
@@ -379,15 +402,27 @@ def setup(novel, book_format=None):
             if desired != original:
                 planned.append((relative, desired, original, info))
         planned.extend(_notebook_skills(root, hosts))
-        for relative, desired, original, info in planned:
-            guard_path(root / relative).parent.mkdir(parents=True, exist_ok=True)
-            _replace(root / relative, desired, original, info)
-            changed.append(relative)
-            storage.fsync_directory((root / relative).parent)
-        _require_ignored(root, 'audiobook/')
-        if _update_config(root, examples=True):
-            changed.append('.novel')
+        with _settings_lock(root) as lock:
+            if config_exists and (root / '.novel').lstat().st_size > project_config.AUDIOBOOK_CONFIG_LIMIT:
+                raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
+            # An unignored configuration cannot be read to preflight its contents.
+            # Apply only the necessary ignore rule first, then check the private
+            # settings before changing instructions or installing skills.
+            if planned and planned[0][0] == '.gitignore' and not _is_ignored(root, '.novel'):
+                _apply_change(root, planned.pop(0), changed)
+            config = _config_change(root, examples=True)
+            if planned and planned[0][0] == '.gitignore':
+                _apply_change(root, planned.pop(0), changed)
+            _require_ignored(root, 'audiobook/')
+            for change in planned:
+                _apply_change(root, change, changed)
+            if config:
+                _apply_change(root, config, changed, private_directory=lock)
+    except ToolError as error:
+        if changed:
+            error.data = result
+        raise
     except OSError:
         raise ToolError(5, 'Could not finish audiobook setup. Check permissions and run setup again.',
-                        data={'novel_path': str(root), 'changed_paths': changed}) from None
-    return {'novel_path': str(root), 'changed_paths': changed}
+                        data=result) from None
+    return result

@@ -213,6 +213,47 @@ class AudiobookSetup(unittest.TestCase):
         self.assertEqual((self.root / '.novel').read_bytes(), before)
         self.assertEqual((lock / 'active-temporary').read_bytes(), b'private fixture')
 
+    def test_private_config_preflight_and_necessary_partial_change(self):
+        from novel_creator.project_config import AUDIOBOOK_CONFIG_LIMIT
+
+        initialize_notebook(self.root)
+        config = self.root / '.novel'
+        ignore = self.root / '.gitignore'
+        instructions = self.root / 'AGENTS.md'
+        instructions.write_bytes(b'Writer guidance.\n')
+        lock = self.root / '.git/novel-audiobook-settings.lock'
+        private = b'sk-fake-private-value'
+        # A missing output ignore and missing routing would normally be repaired.
+        ignore.write_bytes(b'/.novel\n')
+        for raw in (b'X' * (AUDIOBOOK_CONFIG_LIMIT + 1), private + b'\xff'):
+            config.write_bytes(raw)
+            with self.assertRaises(ToolError) as caught:
+                setup(self.root)
+            self.assertNotIn(private.decode(), str(caught.exception))
+            self.assertEqual(ignore.read_bytes(), b'/.novel\n')
+            self.assertEqual(instructions.read_bytes(), b'Writer guidance.\n')
+            self.assertEqual(config.read_bytes(), raw)
+            self.assertFalse(lock.exists())
+
+        # When an existing private file first needs an ignore rule, that one
+        # completed change is reported if the protected read then fails.
+        ignore.write_bytes(b'# Custom\n')
+        with self.assertRaises(ToolError) as caught:
+            setup(self.root)
+        self.assertEqual(caught.exception.data['changed_paths'], ['.gitignore'])
+        self.assertNotIn(private.decode(), repr(caught.exception.result()))
+        self.assertEqual(instructions.read_bytes(), b'Writer guidance.\n')
+        self.assertFalse(lock.exists())
+
+        lock.mkdir()
+        config.write_bytes(b'# valid\n')
+        ignore.write_bytes(b'# Custom\n')
+        with self.assertRaisesRegex(ToolError, 'locked'):
+            setup(self.root)
+        self.assertEqual(ignore.read_bytes(), b'# Custom\n')
+        self.assertEqual(instructions.read_bytes(), b'Writer guidance.\n')
+        self.assertTrue(lock.is_dir())
+
     def test_bad_integration_or_conflicting_marker_blocks_all_writes(self):
         initialize_notebook(self.root, host='both', skill_source='plugin')
         ignore = self.root / '.gitignore'
