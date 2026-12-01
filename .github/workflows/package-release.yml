@@ -81,8 +81,56 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    # Bounded hang protection: measured Windows full suite plus upgrade/artifact
-    # checks exceeded 90m; allow 120m for the complete qualification matrix.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.candidate.outputs.artifact_id }}
+          path: candidate
+      - name: Verify candidate manifest
+        run: python tests/package_release.py verify candidate
+      - run: python -m pip install -e '.[test,audiobook]'
+      - name: Check project skill upgrades
+        run: python -m unittest tests.integration.test_notebook_update tests.contract.test_legacy_focused_methods -q
+      - name: Verify plugin runtime installation
+        run: python tests/verify_plugin_install.py --wheel candidate/*.whl --report plugin-runtime-check.json
+      - name: Verify previous published notebook compatibility
+        run: python tests/verify_marketplace_previous.py --wheel candidate/*.whl --sdist candidate/*.tar.gz --report plugin-previous-check.json
+      - name: Verify wheel bytes and legacy journeys
+        run: python tests/verify_wheel.py candidate/*.whl
+      - name: Verify clean wheel installation
+        run: python tests/verify_package_install.py --wheel candidate/*.whl > candidate-check.json
+      - name: Verify clean installation from the candidate sdist
+        run: python tests/verify_package_install.py --wheel candidate/*.tar.gz > candidate-sdist-check.json
+      - name: Follow the literal Bash getting-started guide
+        if: runner.os == 'Linux'
+        run: bash tests/package_init_release_guide.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/candidate" "$(command -v python)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-check-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            candidate-check.json
+            plugin-runtime-check.json
+            plugin-previous-check.json
+          if-no-files-found: error
+
+  candidate-suites:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:
       run:
@@ -103,35 +151,12 @@ jobs:
         id: qualification
         run: python tests/package_release.py verify candidate
       - run: python -m pip install -e '.[test,audiobook]'
-      - name: Check project skill upgrades
-        run: python -m unittest tests.integration.test_notebook_update tests.contract.test_legacy_focused_methods -q
-      - name: Verify plugin runtime installation
-        run: python tests/verify_plugin_install.py --wheel candidate/*.whl --report plugin-runtime-check.json
-      - name: Verify previous published notebook compatibility
-        run: python tests/verify_marketplace_previous.py --wheel candidate/*.whl --sdist candidate/*.tar.gz --report plugin-previous-check.json
       - name: Run full unit suite
         if: runner.os == 'Linux' || steps.qualification.outputs.windows_suite == 'full'
         run: python -m unittest discover -q
       - name: Run Windows compatibility suite
         if: runner.os == 'Windows' && steps.qualification.outputs.windows_suite == 'compatibility'
         run: python -m tests.release_checks --run
-      - name: Verify wheel bytes and legacy journeys
-        run: python tests/verify_wheel.py candidate/*.whl
-      - name: Verify clean wheel installation
-        run: python tests/verify_package_install.py --wheel candidate/*.whl > candidate-check.json
-      - name: Verify clean installation from the candidate sdist
-        run: python tests/verify_package_install.py --wheel candidate/*.tar.gz > candidate-sdist-check.json
-      - name: Follow the literal Bash getting-started guide
-        if: runner.os == 'Linux'
-        run: bash tests/package_init_release_guide.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/candidate" "$(command -v python)"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: candidate-check-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            candidate-check.json
-            plugin-runtime-check.json
-            plugin-previous-check.json
-          if-no-files-found: error
 
   publish:
     if: inputs.mode == 'publish'

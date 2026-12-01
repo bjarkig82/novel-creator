@@ -55,6 +55,8 @@ There is no force-compatibility input. The immutable manifest records
 show the selection. Historical manifests without a profile still require full
 Windows coverage. Publication verifies actual runner steps, rejecting missing,
 skipped, failed or incorrect qualification and unsupported profiles.
+On each platform, the selected test suite runs in parallel with the package and
+historical upgrade checks. Publication requires both jobs to pass.
 
 [The policy](../tests/release_checks.py) compares cumulative Git tree changes from
 full-qualified 0.6.0 source `8df4ca09e58f71d800211a4dad794dd6c1f0c610`

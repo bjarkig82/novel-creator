@@ -75,6 +75,25 @@ def api(path):
         return json.load(response)
 
 
+def qualified_job_steps(jobs, name, run_id, commit):
+    matches = [job for job in jobs if job.get('name') == name]
+    if len(matches) != 1:
+        raise ValueError('Candidate platform qualification is missing or ambiguous: ' + name)
+    job = matches[0]
+    if (job.get('run_id') != int(run_id) or job.get('head_sha') != commit
+            or job.get('status') != 'completed' or job.get('conclusion') != 'success'):
+        raise ValueError('Candidate platform qualification is unsuccessful or mismatched: ' + name)
+    return job.get('steps', [])
+
+
+def require_steps(steps, names):
+    for name in names:
+        matches = [step for step in steps if step.get('name') == name]
+        if (len(matches) != 1 or matches[0].get('status') != 'completed'
+                or matches[0].get('conclusion') != 'success'):
+            raise ValueError('Required automated candidate check did not pass: ' + name)
+
+
 def verify_remote(root):
     run_id, attempt, artifact_id = [os.environ[name] for name in ['CANDIDATE_RUN', 'CANDIDATE_ATTEMPT', 'CANDIDATE_ARTIFACT']]
     if not all(re.fullmatch(r'[1-9][0-9]*', value) for value in [run_id, attempt, artifact_id]):
@@ -115,17 +134,16 @@ def verify_remote(root):
                     'Verify wheel bytes and legacy journeys', 'Verify clean wheel installation',
                     'Verify clean installation from the candidate sdist'}
     for platform in ['windows-latest', 'ubuntu-latest']:
-        matches = [job for job in jobs['jobs'] if job.get('name') == f'candidate-checks ({platform})']
-        if len(matches) != 1:
-            raise ValueError('Candidate platform qualification is missing or ambiguous: ' + platform)
-        job = matches[0]
-        if (job.get('run_id') != int(run_id) or job.get('head_sha') != commit
-                or job.get('status') != 'completed' or job.get('conclusion') != 'success'):
-            raise ValueError('Candidate platform qualification is unsuccessful or mismatched: ' + platform)
+        check_steps = qualified_job_steps(jobs['jobs'], f'candidate-checks ({platform})', run_id, commit)
+        required = common_steps | ({'Follow the literal Bash getting-started guide'}
+                                   if platform == 'ubuntu-latest' else set())
+        require_steps(check_steps, required)
+
+        unit_steps = qualified_job_steps(jobs['jobs'], f'candidate-suites ({platform})', run_id, commit)
         suite_name = ('Run Windows compatibility suite' if platform == 'windows-latest'
                       and profile == 'compatibility' else 'Run full unit suite')
         # Extra full coverage is acceptable, but a failed alternate suite is never ignored.
-        suite_steps = [step for step in job.get('steps', []) if step.get('name') in
+        suite_steps = [step for step in unit_steps if step.get('name') in
                        {'Run full unit suite', 'Run Windows compatibility suite'}]
         if any(step.get('status') != 'completed' or step.get('conclusion') not in ('success', 'skipped')
                for step in suite_steps):
@@ -134,13 +152,7 @@ def verify_remote(root):
             if any(step.get('name') == 'Run full unit suite' and step.get('status') == 'completed'
                    and step.get('conclusion') == 'success' for step in suite_steps):
                 suite_name = 'Run full unit suite'
-        required = common_steps | {suite_name} | ({'Follow the literal Bash getting-started guide'}
-                                   if platform == 'ubuntu-latest' else set())
-        for name in required:
-            steps = [step for step in job.get('steps', []) if step.get('name') == name]
-            if (len(steps) != 1 or steps[0].get('status') != 'completed'
-                    or steps[0].get('conclusion') != 'success'):
-                raise ValueError('Required automated candidate check did not pass: ' + name)
+        require_steps(unit_steps, {'Verify candidate manifest', suite_name})
     # These are verified runner results, not native conversation or literary acceptance.
     return data
 
