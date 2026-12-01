@@ -119,7 +119,13 @@ def parser():
     generate_audio = audiobook_actions.add_parser(
         'generate', help='Narrate selected saved chapters',
         description='OpenAI receives the selected prose and may charge for AI-generated narration.')
-    for command in (setup_audio, generate_audio):
+    from .audiobook_settings import VOICES
+    configure_audio = audiobook_actions.add_parser('configure', help='Save selected narration defaults to .novel')
+    for command in (generate_audio, configure_audio):
+        command.add_argument('--voice', action=Once, metavar='VOICE',
+                             help='Narrator voice (default: marin). Supported: ' + ', '.join(VOICES))
+        command.add_argument('--direction', action=Once, help='Delivery notes for the narrator.')
+    for command in (setup_audio, generate_audio, configure_audio):
         command.add_argument('--novel', required=True, action=Once)
         command.add_argument('--json', action=SwitchOnce)
         command.add_argument('--format', choices=('novel-notebook',), action=Once,
@@ -344,12 +350,17 @@ def _dispatch(args):
                 print('Audiobook setup is ready. Reload the book’s project instructions.')
                 for path in data['changed_paths']:
                     print(path)
+        elif args.audiobook_action == 'configure':
+            from .audiobook_project import configure
+            data = configure(args.novel, book_format=args.format, voice=args.voice, direction=args.direction)
+            if not args.json:
+                print('Project narration defaults saved.')
         else:
             from .audiobook import generate
             if not args.json:
                 print('OpenAI receives the selected prose and may charge for AI-generated narration.',
                       file=sys.stderr)
-            data = generate(args.novel, args.chapter, book_format=args.format)
+            data = generate(args.novel, args.chapter, book_format=args.format, voice=args.voice, direction=args.direction)
             if not args.json:
                 for item in data['files']:
                     print(item['path'])

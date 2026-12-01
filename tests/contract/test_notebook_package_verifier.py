@@ -160,13 +160,13 @@ class NotebookPackageVerifierTest(unittest.TestCase):
         self.assertEqual(len(historical_paths), 26)
         current_paths = historical_paths | {
             f'.agents/skills/novel-{name}/SKILL.md' for name in (
-                'character-develop', 'clarify', 'analyze', 'help', 'retro', 'side-character')
+                'character-develop', 'clarify', 'analyze', 'help', 'retro', 'side-character', 'audiobook')
         } | {
             f'.novel-notebook/workflows/{name}.md' for name in (
                 'character-development', 'clarify', 'analyze', 'help', 'debugging',
                 'retrospective', 'side-character')
         }
-        self.assertEqual(len(current), 39)
+        self.assertEqual(len(current), 40)
         self.assertEqual(set(current), current_paths)
         historical = {relative: current[relative] for relative in historical_paths}
         historical['.codex/agents/novel_brainstormer.toml'] = (

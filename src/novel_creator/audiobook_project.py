@@ -1,5 +1,6 @@
 """Identify initialized books and add local audiobook routing on request."""
 
+import hashlib
 from importlib.resources import files
 import os
 from pathlib import Path, PurePosixPath
@@ -10,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 
-from . import maintenance, project_config, records, storage
+from . import audiobook_settings, maintenance, project_config, records, storage
 from .cli import ToolError
 
 
@@ -97,7 +98,9 @@ def _notebook_instructions(root, project):
         raise ToolError(3, 'Audiobooks require valid format-1 notebook project metadata.') from None
     marker = guard_path(root / '.novel-notebook/integration.json')
     if not marker.exists():
-        return ('AGENTS.md',)
+        if _is_tracked(root, '.novel-notebook/integration.json'):
+            raise ToolError(3, 'Restore the missing tracked notebook integration settings before using audiobooks.')
+        return ('AGENTS.md',), ('codex',)
     try:
         integration = records.loads(marker.read_bytes())
         if (not isinstance(integration, dict) or set(integration) != {'version', 'host', 'skill_source'}
@@ -107,8 +110,9 @@ def _notebook_instructions(root, project):
             raise ValueError()
     except (OSError, ValueError, TypeError):
         raise ToolError(3, 'Notebook integration settings are invalid or unsupported.') from None
-    return {'codex': ('AGENTS.md',), 'claude': ('CLAUDE.md',),
-            'both': ('AGENTS.md', 'CLAUDE.md')}[integration['host']]
+    hosts = ('codex', 'claude') if integration['host'] == 'both' else (integration['host'],)
+    instructions = tuple('AGENTS.md' if host == 'codex' else 'CLAUDE.md' for host in hosts)
+    return instructions, hosts if integration['skill_source'] == 'project' else ()
 
 
 def _book(novel, book_format=None):
@@ -124,7 +128,7 @@ def _book(novel, book_format=None):
     if book_format is not None:
         if book_format != 'novel-notebook' or not project.is_file() or not notebook.is_dir():
             raise ToolError(3, 'Select an initialized format-1 notebook for --format novel-notebook.')
-        return root, _notebook_instructions(root, project)
+        return (root, *_notebook_instructions(root, project))
     if legacy.exists():
         from . import update
 
@@ -137,9 +141,9 @@ def _book(novel, book_format=None):
         for relative in ('update/active.json', 'write.lock/owner.json'):
             guard_path(legacy / 'local' / relative)
         maintenance.ensure_ready(root)
-        return root, ('AGENTS.md',)
+        return root, ('AGENTS.md',), ()
     if project.is_file() and notebook.is_dir():
-        return root, _notebook_instructions(root, project)
+        return (root, *_notebook_instructions(root, project))
     raise ToolError(3, 'Select an initialized notebook or legacy book.')
 
 
@@ -221,6 +225,15 @@ def _with_routing(raw, routing):
         return _append(raw, routing, separated=True)
     if _has_routing(comparable, routing):
         return raw
+    # Refresh only the exact generated block from 0.10.8, preserving writer bytes.
+    previous = re.search(rb'(?m)^' + re.escape(_START) + rb'\r?\n.*?^' +
+                         re.escape(_END) + rb'(?=\r?$)', raw, re.S)
+    if comparable.count(_MARKER) == 2 and previous:
+        block = previous.group()
+        digest = hashlib.sha256(block.replace(b'\r\n', b'\n')).hexdigest()
+        if digest == '7d6f0817f795f621a6549c3762ad48508eb870f27379d2151364e59cfaad83fa':
+            newline = b'\r\n' if b'\r\n' in block else b'\n'
+            return raw[:previous.start()] + routing.rstrip(b'\n').replace(b'\n', newline) + raw[previous.end():]
     raise ToolError(3, 'Existing audiobook instructions differ. Reconcile the marked block before setup.')
 
 
@@ -234,17 +247,15 @@ def updated_legacy_instructions(source, current, target):
     if _MARKER not in current:
         return target if current == source else None
     routing = _routing()
-    if _MARKER in source:
-        if current != source:
+    try:
+        if _with_routing(current, routing) != _with_routing(source, routing):
             return None
-        if not _has_routing(source.replace(b'\r\n', b'\n'), routing):
-            return target
-    elif current != _with_routing(source, routing):
-        return None
+    except ToolError:
+        return target if current == source else None
     return target if _MARKER in target else _with_routing(target, routing)
 
 
-def _read_controlled(path, *, required=False):
+def _read_controlled(path, *, required=False, limit=None):
     guard_path(path)
     try:
         info = path.lstat()
@@ -260,24 +271,28 @@ def _read_controlled(path, *, required=False):
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before) or before.st_nlink != 1:
             raise ToolError(3, 'An audiobook setup file changed while it was opened.')
-        raw = stream.read()
+        raw = stream.read(limit + 1 if limit is not None else -1)
+        if limit is not None and len(raw) > limit:
+            raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
         after = os.fstat(stream.fileno())
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
             raise ToolError(3, 'An audiobook setup file changed while it was read.')
     return raw, info
 
 
-def _replace(path, raw, original, info):
-    fd, name = tempfile.mkstemp(prefix='.novel-audiobook-setup-', dir=path.parent)
+def _replace(path, raw, original, info, *, private_directory=None):
+    # Private data must never enter a temporary file in the Git working tree.
+    directory = private_directory or path.parent
+    fd, name = tempfile.mkstemp(prefix='.novel-audiobook-setup-', dir=directory)
     temporary = Path(name)
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        if info is not None:
+        if info is not None and private_directory is None:
             temporary.chmod(stat.S_IMODE(info.st_mode))
-        current, current_info = _read_controlled(path)
+        current, current_info = _read_controlled(path, limit=project_config.AUDIOBOOK_CONFIG_LIMIT if private_directory else None)
         if current != original or (info is None) != (current_info is None) or (
                 info is not None and (not os.path.samestat(info, current_info)
                                       or info.st_mode != current_info.st_mode)):
@@ -289,9 +304,66 @@ def _replace(path, raw, original, info):
         temporary.unlink(missing_ok=True)
 
 
+def _update_config(root, *, voice=None, direction=None, examples=False):
+    # Serialize cooperating writers and keep all private scratch data outside
+    # the worktree. Never include settings or credentials in command results.
+    project_config.validate_project_config(root)
+    require_local_path(root, '.novel')
+    lock = guard_path(root / '.git/novel-audiobook-settings.lock')
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        raise ToolError(3, 'Audiobook settings are locked. Wait for active setup/configure commands. If a command crashed, '
+                        'see audiobook settings lock recovery in the project upgrade guide.') from None
+    try:
+        path = root / '.novel'
+        original, info = _read_controlled(path, limit=project_config.AUDIOBOOK_CONFIG_LIMIT)
+        desired = audiobook_settings.update(original, voice=voice, direction=direction, examples=examples)
+        if len(desired) > project_config.AUDIOBOOK_CONFIG_LIMIT:
+            raise ToolError(3, 'Audiobook settings exceed the local configuration size limit.')
+        if desired == original:
+            return False
+        require_local_path(root, '.novel')
+        _replace(path, desired, original, info, private_directory=lock)
+        storage.fsync_directory(root)
+        return True
+    finally:
+        lock.rmdir()
+
+
+def configure(novel, *, book_format=None, voice=None, direction=None):
+    if voice is None and direction is None:
+        raise ToolError(2, 'Select --voice or --direction to save project narration defaults.')
+    root = book_root(novel, book_format)
+    try:
+        changed = _update_config(root, voice=voice, direction=direction)
+    except OSError:
+        raise ToolError(5, 'Could not update the book’s private narration settings.') from None
+    return {'changed_paths': ['.novel'] if changed else []}
+
+
+def _notebook_skills(root, hosts):
+    if not hosts:
+        return []
+    resource = files('novel_creator.codex').joinpath('notebook', 'skills', 'novel-audiobook', 'SKILL.md')
+    desired = resource.read_bytes().replace(b'\r\n', b'\n')
+    planned = []
+    for host in hosts:
+        directory = '.agents' if host == 'codex' else '.claude'
+        relative = directory + '/skills/novel-audiobook/SKILL.md'
+        original, info = _read_controlled(root / relative)
+        if info is not None and original.replace(b'\r\n', b'\n') == desired:
+            continue
+        if info is not None or _is_tracked(root, relative):
+            raise ToolError(3, 'Reconcile the customized or deleted audiobook skill before setup.',
+                            affected_refs=[relative])
+        planned.append((relative, desired, original, info))
+    return planned
+
+
 def setup(novel, book_format=None):
     """Append ignore rules and host guidance without staging any files."""
-    root, instructions = _book(novel, book_format)
+    root, instructions, hosts = _book(novel, book_format)
     if guard_path(root / 'audiobook').is_file():
         raise ToolError(3, 'Audiobook setup requires a local output directory path.')
     project_config.validate_project_config(root)
@@ -306,12 +378,15 @@ def setup(novel, book_format=None):
                        else _with_routing(original, routing))
             if desired != original:
                 planned.append((relative, desired, original, info))
+        planned.extend(_notebook_skills(root, hosts))
         for relative, desired, original, info in planned:
+            guard_path(root / relative).parent.mkdir(parents=True, exist_ok=True)
             _replace(root / relative, desired, original, info)
             changed.append(relative)
-            storage.fsync_directory(root)
-        require_local_path(root, '.novel')
+            storage.fsync_directory((root / relative).parent)
         _require_ignored(root, 'audiobook/')
+        if _update_config(root, examples=True):
+            changed.append('.novel')
     except OSError:
         raise ToolError(5, 'Could not finish audiobook setup. Check permissions and run setup again.',
                         data={'novel_path': str(root), 'changed_paths': changed}) from None

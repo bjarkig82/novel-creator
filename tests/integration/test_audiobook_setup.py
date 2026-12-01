@@ -59,6 +59,7 @@ class AudiobookSetup(unittest.TestCase):
         initialize_notebook(self.root)
         self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
         self.assert_configured('AGENTS.md')
+        self.assertEqual(setup(self.root)['changed_paths'], ['.novel'])
         self.assertEqual(setup(self.root)['changed_paths'], [])
 
     def test_new_plugin_notebook_has_same_routing_in_both_hosts(self):
@@ -72,6 +73,7 @@ class AudiobookSetup(unittest.TestCase):
         initialize_legacy(self.root, '{"title":"Legacy"}')
         self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
         self.assert_configured('AGENTS.md')
+        self.assertEqual(setup(self.root)['changed_paths'], ['.novel'])
         self.assertEqual(setup(self.root)['changed_paths'], [])
 
     def test_plugin_and_legacy_retrofits_preserve_custom_bytes_and_staging(self):
@@ -109,9 +111,9 @@ class AudiobookSetup(unittest.TestCase):
                 head = self.git('rev-parse', 'HEAD')
                 changed = setup(self.root)
                 self.assertEqual(changed['novel_path'], str(self.root))
-                self.assertCountEqual(changed['changed_paths'], ('.gitignore', *names))
+                self.assertCountEqual(changed['changed_paths'], ('.gitignore', *names, '.novel'))
                 self.assert_configured(*names)
-                self.assertFalse((self.root / '.novel').exists())
+                self.assertIn(b'# AUDIOBOOK_VOICE=marin', (self.root / '.novel').read_bytes())
                 for name in names:
                     path = self.root / name
                     self.assertTrue(path.read_bytes().startswith(expected[name]))
@@ -122,6 +124,94 @@ class AudiobookSetup(unittest.TestCase):
                 self.assertEqual((self.root / '.git/index').read_bytes(), index)
                 self.assertEqual(self.git('rev-parse', 'HEAD'), head)
                 self.assertEqual(setup(self.root)['changed_paths'], [])
+
+    def test_saving_selected_defaults_preserves_private_values_and_comments(self):
+        initialize_notebook(self.root)
+        config = self.root / '.novel'
+        original = (b'\xef\xbb\xbf# Original settings\r\nDEBUGGING=true\r\nOPENAI_API_KEY=sk-example\r\n'
+                    b'PRIVATE=do-not-display\r\n AUDIOBOOK_VOICE = marin  # Writer comment\r\n'
+                    b'AUDIOBOOK_DIRECTION="Steady." # Preserve this')
+        config.write_bytes(original)
+        self.assertEqual(setup(self.root)['changed_paths'], ['.novel'])
+        before = config.read_bytes()
+        self.assertTrue(before.startswith(original))
+        self.assertEqual(before.count(b'# AUDIOBOOK_DIRECTION='), 1)
+        self.assertEqual(before.count(b'# AUDIOBOOK_VOICE='), 1)
+        self.assertNotIn(b'\n', before.replace(b'\r\n', b''))
+        self.assertEqual(setup(self.root)['changed_paths'], [])
+        self.assertEqual(config.read_bytes(), before)
+        def cli(*args):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                code = main(['audiobook', 'configure', '--novel', str(self.root), '--json', *args])
+            for secret in ('sk-example', 'do-not-display'):
+                self.assertNotIn(secret, out.getvalue() + err.getvalue())
+            return code
+
+        self.assertNotEqual(cli('--voice', 'unsupported'), 0)
+        self.assertEqual(config.read_bytes(), before)
+        self.assertEqual(cli('--direction', 'Pause at "yes" # softly.'), 0)
+        updated = before.replace(b'"Steady."', br'"Pause at \"yes\" # softly."')
+        self.assertEqual(config.read_bytes(), updated)
+        self.assertEqual(cli('--voice', 'cedar'), 0)
+        self.assertEqual(config.read_bytes(), updated.replace(b'= marin  #', b'= cedar  #'))
+        self.git('add', '-f', '.novel')
+        self.assertNotEqual(cli('--voice', 'alloy'), 0)
+        self.assertEqual(config.read_bytes(), updated.replace(b'= marin  #', b'= cedar  #'))
+
+    def test_old_notebook_skill_install_and_customized_or_redirected_skill(self):
+        for host, source in (('both', 'project'), ('both', 'plugin')):
+            root = self.parent / source
+            initialize_notebook(root, host=host, skill_source=source)
+            skills = [directory + '/skills/novel-audiobook/SKILL.md' for directory in ('.agents', '.claude')]
+            if source == 'project':
+                for relative in skills:
+                    self.assertTrue((root / relative).is_file())
+                subprocess.check_call(['git', '-C', str(root), 'rm', '-q', *skills])
+                subprocess.check_call(['git', '-C', str(root), 'commit', '-qm', 'Earlier notebook fixture'])
+            changed = setup(root)['changed_paths']
+            for relative in skills:
+                self.assertEqual((root / relative).is_file(), source == 'project')
+                self.assertEqual(relative in changed, source == 'project')
+            if source == 'project':
+                (root / skills[0]).write_text('Customized audiobook skill')
+                with self.assertRaisesRegex(ToolError, 'customized'):
+                    setup(root)
+                self.assertEqual((root / skills[0]).read_text(), 'Customized audiobook skill')
+                try:
+                    (root / skills[0]).unlink()
+                    (root / skills[0]).symlink_to(root / skills[1])
+                except OSError:
+                    continue
+                with self.assertRaises(ToolError):
+                    setup(root)
+
+    def test_mixed_notebook_with_deleted_integration_marker_never_defaults_host(self):
+        initialize_notebook(self.root, host='both', skill_source='plugin')
+        (self.root / '.novel-creator').mkdir()
+        marker = '.novel-notebook/integration.json'
+        (self.root / marker).unlink()
+        config = self.root / '.novel'
+        before = config.read_bytes()
+        with self.assertRaisesRegex(ToolError, 'missing tracked'):
+            setup(self.root, 'novel-notebook')
+        self.git('add', '-u', marker)
+        with self.assertRaisesRegex(ToolError, 'missing tracked'):
+            setup(self.root, 'novel-notebook')
+        self.assertEqual(config.read_bytes(), before)
+        self.assertFalse((self.root / '.agents/skills/novel-audiobook').exists())
+
+    def test_existing_settings_lock_refuses_without_reading_or_touching_private_values(self):
+        from novel_creator.audiobook_project import configure
+
+        initialize_notebook(self.root)
+        before = (self.root / '.novel').read_bytes()
+        lock = self.root / '.git/novel-audiobook-settings.lock'
+        lock.mkdir()
+        (lock / 'active-temporary').write_bytes(b'private fixture')
+        with self.assertRaisesRegex(ToolError, 'lock recovery'):
+            configure(self.root, direction='Slowly.')
+        self.assertEqual((self.root / '.novel').read_bytes(), before)
+        self.assertEqual((lock / 'active-temporary').read_bytes(), b'private fixture')
 
     def test_bad_integration_or_conflicting_marker_blocks_all_writes(self):
         initialize_notebook(self.root, host='both', skill_source='plugin')
@@ -282,5 +372,5 @@ class AudiobookSetup(unittest.TestCase):
         self.assertTrue(ignored.read_bytes().endswith(b'/.novel\n/audiobook/\n'))
         self.assertEqual(instructions.read_bytes(), original)
         self.assertFalse(list(self.root.glob('.novel-audiobook-setup-*')))
-        self.assertEqual(setup(self.root)['changed_paths'], ['AGENTS.md'])
+        self.assertEqual(setup(self.root)['changed_paths'], ['AGENTS.md', '.novel'])
         self.assert_configured('AGENTS.md')

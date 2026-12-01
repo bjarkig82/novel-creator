@@ -114,6 +114,38 @@ In legacy books, identify the saved chapter paths under `manuscript/`. If a run
 stops partway through, its result lists the completed files and identifies the
 failed chapter.
 
+### Voice and delivery in the development build
+
+In a build that includes narration settings, run `audiobook setup` for commented
+examples in `.novel`. Set `AUDIOBOOK_VOICE` for the book's narrator and
+`AUDIOBOOK_DIRECTION` for delivery notes. Use one assignment per line.
+
+```dotenv
+AUDIOBOOK_VOICE=marin
+AUDIOBOOK_DIRECTION="Read with quiet curiosity. Pause after important observations."
+```
+
+Use `novel-creator audiobook generate --help` for the supported Realtime voices.
+Each one-off flag overrides its matching project setting for this run. With no
+voice setting the narrator is Marin. With no direction setting the original
+verbatim narration instructions apply. Delivery notes go to OpenAI alongside
+the request. The generator sends the prepared chapter wording in its original
+order. The provider produces the spoken performance.
+
+```text
+novel-creator audiobook generate --novel BOOK --chapter manuscript/chapters/example.md --direction "Leave more room between dialogue turns."
+```
+
+Ask the optional `novel-audiobook` skill to suggest a narrator. It reads the
+book brief, relevant style notes and a representative saved chapter, and explains
+how its suggestion fits the writing. Choose a one-off trial or approve one or
+both settings as book defaults. The skill uses a dedicated command that keeps
+credentials and unrelated settings out of the chat.
+
+For an active format-1 notebook with a retained legacy directory, add
+`--format novel-notebook` to audiobook setup, generation and configuration.
+The command checks notebook metadata and uses the selected notebook in place.
+
 ## Optional session debugging
 
 Published 0.10.0 introduced opt-in debugging for both formats. Ask “start this session

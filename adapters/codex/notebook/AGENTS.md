@@ -190,4 +190,8 @@ repeating `--chapter` in the selected order. Pass explicit arguments without
 shell interpolation of manuscript content or reading the key through tools.
 The command writes MP3s under the ignored `audiobook/` directory. Report the
 completed MP3 paths and the failed chapter if generation stops.
+For a verified notebook that retains its legacy directory, add
+`--format novel-notebook`. To choose a voice and delivery direction, use the
+installed novel-audiobook skill when available. Recommendations stay in chat
+until the writer chooses a trial or approves saving specific defaults.
 <!-- novel-creator:audiobook:end -->

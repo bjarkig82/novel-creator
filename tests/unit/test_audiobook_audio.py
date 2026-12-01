@@ -135,6 +135,12 @@ Hún hvíslaði `scene-abc` aftur.
         ), "The Crossing\n\nThe shore\n\n“Status: draft,” Mara read.\n\n"
            "Across\n\nThe boat arrived.\n\nScene-ID: evidence\n\nStatus: draft")
 
+    def test_revised_status_is_structural_only_after_chapter_metadata(self):
+        from novel_creator.audiobook_audio import prepare_text
+
+        self.assertEqual(prepare_text("# Return\nChapter-ID: chapter-return\nStatus: revised\n"
+                                      "Mara listened.\nStatus: revised"), "Return\n\nMara listened. Status: revised")
+
     def test_keeps_headings_that_only_resemble_ids(self):
         from novel_creator.audiobook_audio import prepare_text
 
@@ -216,6 +222,19 @@ Hún hvíslaði `scene-abc` aftur.
         self.assertGreater(len(mp3), 512)
         self.assertEqual(mp3[0], 0xFF)
         self.assertEqual(mp3[1] & 0xE0, 0xE0)
+
+    def test_custom_delivery_is_applied_to_every_chunk_without_editing_manuscript(self):
+        from novel_creator.audiobook_audio import write_mp3, _INSTRUCTIONS
+        chapter = "“Wait,” Mara said. " * 130
+        connection = RealtimeConnection()
+        with patch("websockets.sync.client.connect", return_value=connection):
+            write_mp3("demo-key", chapter, io.BytesIO(), voice="cedar", direction="Pause after dialogue.")
+        self.assertEqual(connection.requests[0]["session"]["audio"]["output"]["voice"], "cedar")
+        responses = [request["response"] for request in connection.requests[1:]]
+        self.assertGreater(len(responses), 1)
+        self.assertTrue(all(response["instructions"].startswith(_INSTRUCTIONS) and
+                            "Pause after dialogue." in response["instructions"] for response in responses))
+        self.assertEqual("".join(r["input"][0]["content"][0]["text"] for r in responses), chapter)
 
     def test_rejects_empty_and_partial_provider_responses(self):
         from novel_creator.audiobook_audio import write_mp3

@@ -92,6 +92,46 @@ this build receive the instructions and ignore rules during initialization. If
 you supplied your own `AGENTS.md` when initializing a legacy book, run the same
 setup command to add audiobook routing to those instructions.
 
+### Narration settings and the companion skill in the development build
+
+Install a build containing this feature in your external audiobook environment.
+For a source checkout of this build, use
+`python -m pip install -e '.[audiobook]'` from that checkout. New legacy
+books and project-managed notebooks receive the `novel-audiobook` skill
+during initialization. Run `novel-creator audiobook setup --novel BOOK` in
+either format to add commented voice and direction examples to `.novel`.
+
+For an **existing notebook**, the same setup command refreshes the generated
+audiobook instruction block and installs the skill in each selected project
+host's skill directory. A notebook with a retained legacy directory requires
+`--format novel-notebook`. For a plugin-managed notebook, enable the matching
+development plugin in the host. The skill comes from that plugin.
+Setup leaves its instruction and project skill changes in the working tree,
+preserves staging and keeps `.novel` ignored. Edited or redirected skill files
+and customized audiobook blocks require manual reconciliation.
+
+For an **existing legacy book**, the companion skill belongs to the pinned
+framework bundle. Once a release containing the skill is published, first
+preview and apply the [legacy framework update](#upgrade-to-0108) with that
+release's version. This creates a framework commit. Then run
+`novel-creator audiobook setup --novel BOOK` to add the local settings examples
+and any missing routing. If you already ran setup, review and commit its
+intended changes to `AGENTS.md` and `.gitignore` before the framework preview.
+The published 0.10.8 bundle predates the companion skill. The external CLI
+supports voice and direction even in a book with an older pinned bundle.
+
+Reopen the book or reload its instructions and skills in Codex or Claude Code.
+For a trial chapter and the two supported defaults, see
+[voice and delivery](functionality.md#voice-and-delivery-in-the-development-build).
+
+#### Audiobook settings lock recovery
+
+If setup or configure was interrupted, first confirm that all audiobook setup
+and configure processes for this book have exited. Check the lock directory
+`.git/novel-audiobook-settings.lock` inside the selected book. Its temporary
+file can contain private settings. Using your file manager, remove only that
+stale directory and its audiobook temporary file, then retry the command.
+Keep the working `.novel` file in place.
 
 ## Upgrade to 0.10.7
 
