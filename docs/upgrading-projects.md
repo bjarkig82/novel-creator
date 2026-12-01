@@ -51,7 +51,8 @@ For an existing project, install a build that includes the feature in your
 external Novel Creator environment. For a notebook with the original
 Codex/project layout, preview and apply with `notebook update`. The
 `retro issue setup` route supports every notebook host and skill layout. Use the
-preview ID and HEAD returned by the command you ran.
+preview ID and HEAD returned by the command you ran. If a custom guide blocks
+the settings update, see [review workflow conflicts](#review-workflow-conflicts).
 
 ```text
 novel-creator notebook update --path BOOK --json
@@ -320,13 +321,37 @@ the full shipped Markdown as `replacement`, rendered for the notebook's host
 and skill source. The `data.changes` list shows other pending updates. Setup
 refuses to apply any changes while a workflow conflict remains.
 
-Save a copy of each customized guide and compare it with its `replacement`.
-Decide which custom instructions to retain. To clear a conflict, put the shipped
-replacement at the listed path, then take a fresh preview. Once the conflict
-list is empty, review the changes and apply using that preview's ID and HEAD.
-Keep retained instructions in separate project guidance where practical so
-future upgrades can still recognize the shipped guide. If you restore edits to
-a managed guide after setup, future previews will flag it again.
+Source builds after 0.10.8 also list guides eligible for carry-forward under
+`data.local_guides`. For each one, setup found a recognized shipped snapshot
+in the notebook's first-parent Git history at that path. Its bytes match the
+incoming guide for this host and skill source after normalizing checkout line
+endings. Inspect the listed `baseline_commit` and compare the local file with
+the preview's `replacement` to decide whether to keep your edits.
+
+For example, the 0.10.7 and 0.10.8 retrospective guides have identical shipped
+content. If the preview lists your customized copy under `local_guides`, take
+a fresh preview with its exact path. Review the changes and the guide's
+`preserved` field. Repeat the same selection on apply with the new ID and HEAD.
+
+```text
+novel-creator retro issue setup --novel BOOK --preserve-guide .novel-notebook/workflows/retrospective.md --json
+novel-creator retro issue setup --novel BOOK --preserve-guide .novel-notebook/workflows/retrospective.md --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD --json
+```
+
+Repeat `--preserve-guide PATH` for each eligible guide you choose to keep.
+Setup leaves those files byte-for-byte intact, applies the other listed changes
+and leaves staging and history untouched. Each new preview shows the local
+customization again. Editing a guide, changing its staging or changing a
+selection after preview requires a fresh review.
+
+Changed upstream guidance or missing baseline evidence requires manual
+reconciliation. This includes guides customized from the first available
+commit and shallow histories that omit the shipped snapshot. A staged deletion,
+unresolved merge or different staged release of the guide also blocks the
+choice. Review the guide's staging before taking a fresh preview. Save a copy of
+the custom guide and compare it with the listed replacement. Keep any desired
+local instructions in project guidance, put the shipped replacement at the
+listed path and take a fresh preview. Apply when the conflict list is empty.
 
 <a id="unreleased-brainstorming-continuity-guidance"></a>
 

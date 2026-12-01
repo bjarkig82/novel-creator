@@ -1,4 +1,43 @@
 """Trusted fingerprints for refreshing shipped notebook workflows."""
+# LF-normalized, host-rendered guides shipped in 0.10.8 (qualified source
+# 8e8b42a5c6abbf2b9277f51a3fdd5f22b0738c16). Retrospective and help also
+# shipped unchanged in 0.10.7 (7f1f0f6). Carry-forward needs a matching
+# committed notebook snapshot and matching incoming bytes for the same layout.
+SHIPPED_GUIDES_0108 = {
+    'retrospective.md': {
+        ('codex', 'project'): '3d2d1baad9cab64e3e54b73f0c3aefa1213a7c6f75c4be151d000038ddbfcfe7',
+        ('codex', 'plugin'): 'a4e7c193338750debdd6b9d834f4906b8568eae75549fc40f83b5afc846e97f8',
+        ('claude', 'project'): 'cfd320c3652fca222b761560914ccc37337ece58b5a5e8f93a69893bfe6655f8',
+        ('claude', 'plugin'): '4465c2aaea57897d64d97d03eece8ad13cb04cf065593ffb903bd04f0051b3dd',
+        ('both', 'project'): '9987292d362a62f7b8e528aa0a2dcb9e13d56ae72ab419d8631625eab6eaca16',
+        ('both', 'plugin'): '67e9f167075a9e6c239da0e458965454be84e1a3a638beb4b8a73cb881a76e50',
+    },
+    'debugging.md': {
+        ('codex', 'project'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+        ('codex', 'plugin'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+        ('claude', 'project'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+        ('claude', 'plugin'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+        ('both', 'project'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+        ('both', 'plugin'): '84171845b205c4644c4afa98d8a68f77fd89a4676fabbd31e6bcf297791bf792',
+    },
+    'help.md': {
+        ('codex', 'project'): '8724c965afdb40a2e0f1685779ca8e08e51280ca8242441dacb68c518512d390',
+        ('codex', 'plugin'): 'd3f8b9a6eafe80ddd35abb92fcda8d8c407bc4cdcae5853c05b7963a1c49de8b',
+        ('claude', 'project'): '3924c48a7a536e0a45ef8254a62bf49e1c580e2bb56a39b71c677555a05947e8',
+        ('claude', 'plugin'): '15d71ac9147691e2e435647187c680efee3ce5997afc027ef4560cb1c13dd02e',
+        ('both', 'project'): '7051bcc766478c02b137be7df86d6ce1cc524b489505a4ea6da05624c338521b',
+        ('both', 'plugin'): '67c527a0bf7c19f6af9675b519b9e2cca66867dbcc61b10a2ea339e5d30ad482',
+    },
+    'conversation.md': {
+        ('codex', 'project'): '6e03720ad155d8edde0252101b5cb24eef868a831d126b55c2d9db8f777a9e30',
+        ('codex', 'plugin'): '51be0448f7ecb72d8f0e843f7debc2710b31becc25c1b1e013b71bac4951bc27',
+        ('claude', 'project'): '0cab377748c517281473a0c98ee3cb2b2ddceb771264d5bf1d2cf7db4fb5b964',
+        ('claude', 'plugin'): '50cdd6747306a8505ac8718e431dd60fc328a86bd55d8445f494db0db5563bb0',
+        ('both', 'project'): '986de6cafb4635817a7e79f257fb30d742155254f1d90651b48b814a8f73c86d',
+        ('both', 'plugin'): '3831b1535eaf81e6d62fc3c48efd29a39ee04586beeb4a555b7d3fe15447fd75',
+    },
+}
+
 # Released 0.10.2 additions are frozen from immutable commit
 # 6259a15a73b7de93b7a0388feb90c451c6cf36b6; see
 # tests/fixtures/session-guidance-0.10.2/README.md for source provenance.

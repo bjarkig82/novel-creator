@@ -118,8 +118,8 @@ class IssueSetup(unittest.TestCase):
                                     'do not recommend creating', 'no equivalent in the reviewed listing'):
                     self.assertIn(requirement, ' '.join(response.split()))
 
-    def call(self, root, preview=None):
-        return setup(SimpleNamespace(novel=root, apply=preview is not None,
+    def call(self, root, preview=None, preserve=()):
+        return setup(SimpleNamespace(novel=root, apply=preview is not None, preserve_guide=preserve,
                                      preview=None if preview is None else preview['preview_id'],
                                      expected_head=None if preview is None else preview['reviewed_head']))
 
@@ -344,6 +344,178 @@ class IssueSetup(unittest.TestCase):
                                       if before.get(name) != after.get(name)}, set(preview['changes']))
                     self.assertIn(b'--keep-debugging', retro.read_bytes())
                     self.assertTrue(self.call(root)['already_current'])
+
+    def test_reviewed_preserve_keeps_local_guide_and_applies_settings(self):
+        import hashlib
+        from tests.verify_plugin_install import snapshot
+
+        root = self.parent / 'unchanged-upstream'
+        initialize(root)
+        relative = '.novel-notebook/workflows/retrospective.md'
+        guide = root / relative
+        # The Codex/project retrospective shipped in both 0.10.7 and 0.10.8.
+        digest = '3d2d1baad9cab64e3e54b73f0c3aefa1213a7c6f75c4be151d000038ddbfcfe7'
+        self.assertEqual(hashlib.sha256(guide.read_bytes()).hexdigest(), digest)
+        baseline = subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
+        custom = guide.read_bytes().replace(b'\n', b'\r\n') + b'\r\nLocal runtime and routing.\r\n'
+        guide.write_bytes(custom)
+        subprocess.run(['git', '-C', root, 'commit', '-qm', 'Customize the guide', '--', relative],
+                       check=True, capture_output=True)
+        (root / '.novel').unlink()
+        (root / '.gitignore').write_bytes(b'.novel-notebook/local/\n')
+        staged = root / 'unrelated.txt'
+        staged.write_bytes(b'staged')
+        subprocess.run(['git', '-C', root, 'add', '--', staged.name], check=True)
+        staged.write_bytes(b'unstaged')
+
+        def cli(*options, status=0):
+            result = subprocess.run([sys.executable, '-m', 'novel_creator', 'retro', 'issue',
+                                     'setup', '--novel', root, '--json', *options],
+                                    capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+            return json.loads(result.stdout)['data' if status == 0 else 'error']
+
+        before = snapshot(root, include_git=True)
+        default = cli()
+        self.assertEqual([entry['path'] for entry in default['conflicts']], [relative])
+        self.assertEqual(default['local_guides'], [dict(path=relative, baseline_commit=baseline,
+                                                       baseline_sha256=digest, preserved=False)])
+        choice = ('--preserve-guide', relative)
+        preview = cli(*choice)
+        self.assertNotEqual(preview['preview_id'], default['preview_id'])
+        self.assertEqual(preview['conflicts'], [])
+        self.assertTrue(preview['local_guides'][0]['preserved'])
+        self.assertEqual(set(preview['changes']), {'.gitignore', '.novel'})
+        apply = ('--apply', '--preview', preview['preview_id'], '--expected-head', preview['reviewed_head'])
+        self.assertIn('stale', cli(*apply, status=3)['message'])
+        self.assertEqual(snapshot(root, include_git=True), before)
+
+        guide.write_bytes(custom + b'Later writer edit')
+        edited = snapshot(root, include_git=True)
+        self.assertIn('stale', cli(*apply, *choice, status=3)['message'])
+        self.assertEqual(snapshot(root, include_git=True), edited)
+        guide.write_bytes(custom)
+        self.assertTrue(cli(*apply, *choice)['applied'])
+        self.assertEqual(guide.read_bytes(), custom)
+        self.assertEqual((root / '.novel').read_bytes(), b'DEBUGGING=false\n')
+        self.assertIn(b'/.novel\n', (root / '.gitignore').read_bytes())
+        after = snapshot(root, include_git=True)
+        self.assertEqual({p for p in before.keys() | after.keys() if before.get(p) != after.get(p)},
+                         {'.gitignore', '.novel'})
+        again = cli()
+        self.assertEqual(again['changes'], [])
+        self.assertEqual(again['local_guides'], default['local_guides'])
+        self.assertEqual([entry['path'] for entry in again['conflicts']], [relative])
+
+    def test_preserve_requires_latest_known_baseline_and_continuous_history(self):
+        from tests.verify_plugin_install import snapshot
+        root = self.parent / 'different-upstream'
+        initialize(root)
+        relative = '.novel-notebook/workflows/retrospective.md'
+        path = root / relative
+        # A matching snapshot deeper in history must not hide a later, different shipped guide.
+        old = Path(__file__).resolve().parents[1] / 'fixtures/session-guidance-0.10.5/retrospective.md'
+        path.write_bytes(old.read_bytes())
+        subprocess.run(['git', '-C', root, 'commit', '-qm', 'Install earlier guide', '--', relative], check=True)
+        custom = path.read_bytes() + b'\nWriter custom routing\n'
+        path.write_bytes(custom)
+        (root / '.novel').unlink()
+
+        def require_reconciliation():
+            before = snapshot(root, include_git=True)
+            preview = self.call(root)
+            self.assertEqual([entry['path'] for entry in preview['conflicts']], [relative])
+            self.assertEqual(preview['local_guides'], [])
+            with self.assertRaisesRegex(ToolError, 'preserve'):
+                self.call(root, preserve=[relative])
+            with self.assertRaisesRegex(ToolError, 'block setup'):
+                self.call(root, preview)
+            self.assertEqual(snapshot(root, include_git=True), before)
+
+        require_reconciliation()
+        # Restore a genuinely eligible snapshot, then delete it. The new
+        # untracked guide must not inherit proof from the removed file.
+        subprocess.run(['git', '-C', root, 'checkout', 'HEAD~1', '--', relative], check=True)
+        subprocess.run(['git', '-C', root, 'commit', '-qm', 'Restore shipped guide'], check=True)
+        subprocess.run(['git', '-C', root, 'rm', '-f', '--', relative], check=True, capture_output=True)
+        subprocess.run(['git', '-C', root, 'commit', '-qm', 'Remove old guide'], check=True)
+        path.write_bytes(custom)
+        require_reconciliation()
+
+    def test_preserve_respects_and_binds_the_guides_index_entry(self):
+        from tests.verify_plugin_install import snapshot
+        root = self.parent / 'staged-guide'
+        initialize(root)
+        relative = '.novel-notebook/workflows/retrospective.md'
+        guide = root / relative
+        baseline = guide.read_bytes()
+        old = Path(__file__).resolve().parents[1] / 'fixtures/session-guidance-0.10.5/retrospective.md'
+        (root / '.novel').unlink()
+
+        def git(*args, input=None):
+            return subprocess.run(['git', '-C', root, *args], input=input, capture_output=True,
+                                  check=True).stdout
+
+        def assert_blocked():
+            before = snapshot(root, include_git=True)
+            self.assertEqual(self.call(root)['local_guides'], [])
+            with self.assertRaisesRegex(ToolError, 'preserve'):
+                self.call(root, preserve=[relative])
+            self.assertEqual(snapshot(root, include_git=True), before)
+
+        guide.write_bytes(old.read_bytes())
+        git('add', '--', relative)
+        guide.write_bytes(guide.read_bytes() + b'\nCustom notes on an older release.\n')
+        assert_blocked()
+        git('rm', '-f', '--cached', '--', relative)
+        assert_blocked()
+        blob = git('rev-parse', 'HEAD:' + relative).strip()
+        conflict = b''.join(b'100644 ' + blob + b' ' + stage + b'\t' + relative.encode() + b'\n'
+                            for stage in (b'1', b'2', b'3'))
+        git('update-index', '--index-info', input=conflict)
+        assert_blocked()
+
+        git('reset', '-q', 'HEAD', '--', relative)
+        guide.write_bytes(baseline + b'\nLocal writer guidance.\n')
+        reviewed = self.call(root, preserve=[relative])
+        git('add', '--', relative)
+        before = snapshot(root, include_git=True)
+        with self.assertRaisesRegex(ToolError, 'stale'):
+            self.call(root, reviewed, preserve=[relative])
+        self.assertEqual(snapshot(root, include_git=True), before)
+        fresh = self.call(root, preserve=[relative])
+        self.assertTrue(self.call(root, fresh, preserve=[relative])['applied'])
+        after = snapshot(root, include_git=True)
+        self.assertEqual({p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}, {'.novel'})
+
+    def test_upstream_change_invalidates_preserve_even_if_a_local_commit_matches_it(self):
+        from tests.verify_plugin_install import snapshot
+        root = self.parent / 'upstream-changed'
+        initialize(root, host='both', skill_source='plugin')
+        relative = '.novel-notebook/workflows/retrospective.md'
+        guide = root / relative
+        baseline = guide.read_bytes()
+        future = baseline + b'\nA new upstream instruction.\n'
+        guide.write_bytes(future)
+        subprocess.run(['git', '-C', root, 'commit', '-qm', 'Local revision', '--', relative], check=True)
+        guide.write_bytes(future + b'\nLocal runtime routing.\n')
+        (root / '.novel').unlink()
+        reviewed = self.call(root, preserve=[relative])
+        before = snapshot(root, include_git=True)
+
+        def updated_renderer(text, host, source):
+            rendered = _host_text(text, host, source)
+            return future.decode() if rendered.encode() == baseline else rendered
+
+        with patch('novel_creator.notebook._host_text', updated_renderer):
+            with self.assertRaisesRegex(ToolError, 'stale'):
+                self.call(root, reviewed, preserve=[relative])
+            preview = self.call(root)
+            self.assertEqual(preview['local_guides'], [])
+            self.assertEqual(preview['conflicts'], [dict(path=relative, replacement=future.decode())])
+            with self.assertRaisesRegex(ToolError, 'preserve'):
+                self.call(root, preserve=[relative])
+        self.assertEqual(snapshot(root, include_git=True), before)
 
     def test_cli_previews_all_workflow_conflicts_without_applying_pending_changes(self):
         from tests.verify_plugin_install import snapshot

@@ -211,6 +211,8 @@ an executable file-based JSON recipe; never interpolate story text into a shell.
             child.add_argument('--keep-debugging', action=SwitchOnce,
                                help='Freeze a partial snapshot of an explicitly selected recording debug session')
         if name == 'setup':
+            child.add_argument('--preserve-guide', action='append', default=[], metavar='PATH',
+                               help='Carry forward a listed local guide with unchanged upstream content (repeatable)')
             child.add_argument('--apply', action=SwitchOnce)
             child.add_argument('--preview', action=Once)
             child.add_argument('--expected-head', action=Once)
