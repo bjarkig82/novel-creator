@@ -51,6 +51,79 @@ class ReleaseChecks(unittest.TestCase):
             commit('README.md', 'orphan')
             self.assertEqual(select_windows_suite(root, baseline=baseline)['profile'], 'full')
 
+    def test_plugin_manifests_only_allow_a_plain_version_change(self):
+        marketplace = '.claude-plugin/marketplace.json'
+        plugin = 'plugins/novel-creator/plugin.json'
+        claude_plugin = 'plugins/novel-creator/.claude-plugin/plugin.json'
+        unknown = 'plugins/other/plugin.json'
+        marketplace_manifest = '{"plugins": [{"name":"novel-creator", "version": "0.10.9"}]}\n'
+        plugin_manifest = '{\n  "version": "0.10.9",\n  "name": "novel-creator"\n}\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(root), *args], text=True).strip()
+
+            def write(path, content):
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content.encode('utf-8'))
+
+            git('init', '-q')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Test')
+            manifests = {marketplace: marketplace_manifest, claude_plugin: plugin_manifest, plugin: plugin_manifest}
+            for path, content in {**manifests, unknown: plugin_manifest}.items():
+                write(path, content)
+            git('add', '-A')
+            git('commit', '-qm', 'baseline')
+            baseline = git('rev-parse', 'HEAD')
+            for path, content in manifests.items():
+                with self.subTest(path=path):
+                    write(path, content.replace('0.10.9', '0.10.10'))
+                    git('commit', '-qam', 'bump manifest version')
+                    self.assertEqual(select_windows_suite(root, baseline=baseline)['profile'], 'compatibility')
+
+            safe = git('rev-parse', 'HEAD')
+            bumped = plugin_manifest.replace('0.10.9', '0.10.10')
+            for path, content in [(unknown, bumped), (plugin, bumped.replace('novel-creator', 'other')),
+                                  (plugin, bumped.replace('  "version"', '    "version"')),
+                                  (plugin, bumped.replace('0.10.10', '0.10.10-rc1'))]:
+                with self.subTest(path=path, content=content):
+                    write(path, content)
+                    git('commit', '-qam', 'sensitive manifest change')
+                    self.assertEqual(select_windows_suite(root, baseline=baseline)['profile'], 'full')
+                    git('reset', '--hard', safe)
+
+            multiple = plugin_manifest.replace('  "name"', '  "\\u0076ersion": "custom",\n  "name"')
+            lookalike = r'{"other\"version": "0.10.9", "\u0076ersion": "custom"}'
+            duplicate_parent = '{"plugin": {"version": "0.10.9"}, "plugin": {}}'
+            invalid_constants = ['{"version": "0.10.9", "extra": ' + value + '}'
+                                 for value in ['NaN', 'Infinity', '-Infinity']]
+            for content in [multiple, lookalike, duplicate_parent, *invalid_constants]:
+                with self.subTest(content=content):
+                    write(plugin, content)
+                    git('commit', '-qam', 'manifest without a unique plain version field')
+                    baseline = git('rev-parse', 'HEAD')
+                    write(plugin, content.replace('0.10.9', '0.10.10'))
+                    git('commit', '-qam', 'bump a numeric string')
+                    self.assertEqual(select_windows_suite(root, baseline=baseline)['profile'], 'full')
+                    git('reset', '--hard', safe)
+
+            for next_version in ['0.10.10', '0.10.11']:
+                with self.subTest(version=next_version):
+                    write(plugin, plugin_manifest.replace('0.10.9', next_version))
+                    git('add', '--', plugin)
+                    git('update-index', '--chmod=+x', '--', plugin)
+                    git('commit', '-qm', 'make plugin manifest executable')
+                    self.assertEqual(select_windows_suite(root, baseline=safe)['profile'], 'full')
+
+                    executable = git('rev-parse', 'HEAD')
+                    git('update-index', '--chmod=-x', '--', plugin)
+                    git('commit', '-qm', 'remove executable bit')
+                    self.assertEqual(select_windows_suite(root, baseline=executable)['profile'], 'full')
+                    git('reset', '--hard', safe)
+
     def test_shallow_history_requires_full(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'clone'

@@ -31,6 +31,12 @@ NOTEBOOK_AGENTS = {
     ('novel_scene_writer', 'novel_reviewer', 'novel_researcher',
      'novel_orchestrator', 'novel_chapter_writer', 'novel_brainstormer')
 }
+PLUGIN_MANIFESTS = {
+    '.claude-plugin/marketplace.json',
+    'plugins/novel-creator/.claude-plugin/plugin.json',
+    'plugins/novel-creator/plugin.json',
+}
+MANIFEST_VERSION = re.compile(r'[{,][ \t\r\n]*"version"[ \t\r\n]*:[ \t\r\n]*"([0-9]+\.[0-9]+\.[0-9]+)"')
 
 
 def routine_path(path):
@@ -40,6 +46,31 @@ def routine_path(path):
             or (path.startswith(('resources/', 'src/novel_creator/resources/', 'workflows/', 'languages/', 'notebook/', 'adapters/codex/'))
                 and path.endswith('.md'))
             or path in NOTEBOOK_AGENTS or path in ROUTINE_TESTS)
+
+
+def _manifest_without_version(contents):
+    version_count = 0
+
+    def read_object(pairs):
+        nonlocal version_count
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError('Duplicate JSON object key')
+        version_count += 'version' in fields
+        return fields
+
+    def reject_constant(value):
+        raise ValueError('Invalid JSON constant: ' + value)
+
+    try:
+        json.loads(contents, object_pairs_hook=read_object, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        return None
+    matches = list(MANIFEST_VERSION.finditer(contents))
+    if version_count != 1 or len(matches) != 1:
+        return None
+    start, end = matches[0].span(1)
+    return contents[:start], contents[end:]
 
 
 def select_windows_suite(root=None, *, baseline=WINDOWS_BASELINE, full=False):
@@ -58,13 +89,22 @@ def select_windows_suite(root=None, *, baseline=WINDOWS_BASELINE, full=False):
     except (OSError, subprocess.CalledProcessError, UnicodeError):
         return result('full', 'Baseline history is missing, invalid or not an ancestor')
     def version_only(path):
-        if path != 'src/novel_creator/__init__.py':
+        is_plugin_manifest = path in PLUGIN_MANIFESTS
+        if path != 'src/novel_creator/__init__.py' and not is_plugin_manifest:
             return False
         try:
+            if is_plugin_manifest and any(
+                not git('ls-tree', '--full-tree', ref, '--', path).startswith(b'100644 blob ')
+                for ref in (baseline, 'HEAD')
+            ):
+                return False
             before = git('show', baseline + ':' + path).decode('utf-8')
             after = git('show', 'HEAD:' + path).decode('utf-8')
         except (subprocess.CalledProcessError, UnicodeError):
             return False
+        if is_plugin_manifest:
+            normalized = _manifest_without_version(before)
+            return normalized is not None and normalized == _manifest_without_version(after)
         # Require one plain literal assignment; every other byte must be unchanged.
         pattern = r'(?m)^__version__ = ([\"\'])([0-9]+\.[0-9]+\.[0-9]+)\1$'
         if len(re.findall(pattern, before)) != 1 or len(re.findall(pattern, after)) != 1:

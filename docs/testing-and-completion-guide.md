@@ -65,8 +65,14 @@ to the candidate source. Complete history and an ancestor baseline are required;
 uncertain history selects full. A narrow allowlist permits documentation,
 text writing resources in `workflows/`, `languages/`, `notebook/` and
 `adapters/codex/` (Markdown and the six known notebook agent TOML files),
-version-only `__init__.py` edits, the derived `context.py`/`memory.py` modules and explicit non-sensitive
-tests/release tooling (including the exact package-release workflow path). Unknown paths, runtime modules, persistence, filesystem, CLI,
+version-only `__init__.py` edits and single `X.Y.Z` version bumps in
+`.claude-plugin/marketplace.json`, `plugins/novel-creator/.claude-plugin/plugin.json`
+and `plugins/novel-creator/plugin.json`. The manifests must be regular,
+non-executable files with valid JSON and unique object keys. Version bumps must
+preserve every other byte. The allowlist also permits the derived
+`context.py`/`memory.py` modules and explicit non-sensitive tests/release tooling
+(including the exact package-release workflow path). Unknown paths, runtime
+modules, persistence, filesystem, CLI,
 installation, updater, schema, dependency and build configuration changes require
 full Windows qualification. Renames and deletions are included. Refresh the fixed
 baseline manually only after successful full Windows qualification at the exact
