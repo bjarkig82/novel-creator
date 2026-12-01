@@ -4,8 +4,9 @@ The plugin manifest targets **0.10.8, published on 2026-11-30**. Use the
 plugin from the `v0.10.8` tag. [Release notes](releases/0.10.8.md) ·
 [Project upgrades](upgrading-projects.md#upgrade-to-0108)
 
-The plugin has eighteen entries (setup and seventeen writing entries), including
-complete side-character profiles and author-approved session issue retrospectives.
+The development plugin has nineteen entries. Alongside setup and the seventeen
+writing entries, `novel-audiobook` helps choose and save narration defaults
+when used with a matching development build.
 The bootstrap requests the exact installed plugin manifest version from PyPI; `--wheel` remains available
 for explicit matching local-artifact validation. Existing plugin books need the
 [explicit resource updates](upgrading-projects.md) after updating/enabling the
@@ -143,7 +144,8 @@ Open the initialized book folder itself in the host. Read its applicable
 `notebook/working-summary.md` before continuing. Setup cannot guarantee an
 automatic host project switch or access to another folder.
 
-The seventeen writing entries cover book ideas, premises, characters, plots, settings,
+The development plugin also offers `novel-audiobook` for narration settings.
+Its seventeen writing entries cover book ideas, premises, characters, plots, settings,
 outlines, role selection, scenes, chapters, research, review, clarification,
 analysis, help, character profile development, complete side-character profiles
 and session issue retrospectives. The six roles are orchestrator,

@@ -1,8 +1,9 @@
 # Novel Creator plugin
 
 Create independent story notebooks and use focused writing methods in Codex or
-Claude Code. The 17 writing entries share creative workflows saved with the
-selected book; the setup entry creates new format-1 notebooks for both hosts.
+Claude Code. The development plugin includes 17 writing entries, a setup entry
+for new format-1 notebooks, and `novel-audiobook` for choosing narration
+settings with the matching development CLI.
 The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
 
 This plugin targets 0.10.8, published on PyPI on 2026-11-30. Existing books

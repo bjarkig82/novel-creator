@@ -9,6 +9,7 @@ import unittest
 from novel_creator.cli import ToolError
 from novel_creator.notebook import initialize, update
 from tests.integration import test_notebook_init
+from tests.notebook_resource_checks import SKILL_NAMES
 
 
 class NotebookHosts(unittest.TestCase):
@@ -35,7 +36,8 @@ class NotebookHosts(unittest.TestCase):
                         for directory, selected in (('.agents', host in ('codex', 'both')),
                                                     ('.claude', host in ('claude', 'both'))):
                             skills = list((target / directory / 'skills').glob('*/SKILL.md'))
-                            self.assertEqual(len(skills), 17 if source == 'project' and selected else 0)
+                            expected = set(SKILL_NAMES) if source == 'project' and selected else set()
+                            self.assertEqual({skill.parent.name for skill in skills}, expected)
                         for path in target.rglob('*'):
                             if path.is_file() and path.suffix in ('.md', '.toml'):
                                 for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', path.read_text(encoding='utf-8')):
