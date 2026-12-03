@@ -90,7 +90,14 @@ Ask “Make an audiobook of chapters 2–4” from the book’s chat. Novel Crea
 reads saved manuscript Markdown, including uncommitted edits, and writes one
 MP3 per selected chapter under the book’s Git-ignored `audiobook/` folder. Open
 the returned files in your media player. A new export replaces each selected
-MP3 only after the complete replacement is ready.
+MP3 only after the complete replacement is ready. The generator checks the
+opening words of each narration chunk against the provider's audio transcript.
+If the opening differs or the transcript is unavailable, it discards that
+attempt and retries once (which can incur extra charges). If it still cannot
+verify the opening, generation reports the failed chapter without replacing its
+existing MP3. The check ignores casing and punctuation but can reject transcript
+wording differences; it is not independent speech recognition or a guarantee
+that the entire narration is verbatim.
 
 In the Python environment you use for the CLI, install the optional audiobook
 extra with `python -m pip install 'novel-creator[audiobook]==0.10.8'`. For an
