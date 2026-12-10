@@ -5,6 +5,31 @@ instructions require an explicit project update as well. Keep the configured
 Python environment outside the novel and open the intended novel folder in Codex.
 Do not initialize over an existing novel or convert formats to obtain a skill.
 
+## Upgrade to 0.10.10
+
+This is an unpublished candidate; the following commands are usable after
+publication. The patch changes the narration runtime, not project-local skills
+or story formats. Install the matching version in an external environment:
+
+```text
+python -m pip install --upgrade novel-creator==0.10.10
+python -m pip install --upgrade 'novel-creator[audiobook]==0.10.10'
+```
+
+For a new legacy novel or notebook, initialize normally with the updated runtime.
+For an existing legacy novel, preview and apply the pinned runtime update using
+the external interpreter as `CONTROLLER` and book interpreter as `RUNTIME`:
+
+```text
+CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version 0.10.10 --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version 0.10.10 --expected-head REVIEWED_HEAD --json
+```
+
+Existing Markdown notebooks use the upgraded external interpreter or matching
+plugin; any previously missing audiobook setup or project-local guidance must
+be installed with the supported procedures below. Reopen the project and reload
+instructions and skills. No story files are rewritten by package installation.
+
 ## Upgrade to 0.10.9
 
 Install [0.10.9](releases/0.10.9.md) in an external Python 3.11+ environment
