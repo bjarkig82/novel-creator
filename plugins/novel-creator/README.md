@@ -1,12 +1,12 @@
 # Novel Creator plugin
 
 Create independent story notebooks and use focused writing methods in Codex or
-Claude Code. The 0.10.9 plugin includes 17 writing entries, a setup entry
+Claude Code. The 0.10.10 candidate plugin includes 17 writing entries, a setup entry
 for new format-1 notebooks, and `novel-audiobook` for choosing narration
-settings with the matching 0.10.9 CLI.
+settings with the matching 0.10.10 candidate CLI.
 The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
 
-The plugin is available from the annotated `v0.10.9` source tag.
+The current published plugin is available from the annotated `v0.10.9` source tag. The 0.10.10 candidate is not yet published.
 [0.10.9 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.9.md) ·
 [Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-0109)
 
