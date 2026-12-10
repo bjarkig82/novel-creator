@@ -16,6 +16,7 @@ from .cli import ToolError
 _MODEL = "gpt-realtime-2.1-mini"
 _ENDPOINT = f"wss://api.openai.com/v1/realtime?model={_MODEL}"
 _RATE = 24000
+_CHAPTER_TAIL_SECONDS = 0.75
 _CHUNK_CHARS = 1000
 _SEND_TIMEOUT = 20
 _INSTRUCTIONS = (
@@ -344,4 +345,6 @@ def write_mp3(key: str, text: str, output: BinaryIO, *, voice=DEFAULT_VOICE, dir
         raise ToolError(5, "OpenAI Realtime disconnected during narration.") from None
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise ToolError(5, "OpenAI Realtime returned an invalid narration response.") from None
+    # Append silence as 16-bit mono PCM after all narration, before flushing.
+    _encode(encoder, output, bytes(int(_RATE * _CHAPTER_TAIL_SECONDS) * 2))
     _encode(encoder, output)

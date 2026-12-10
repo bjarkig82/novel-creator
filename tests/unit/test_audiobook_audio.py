@@ -7,7 +7,7 @@ import math
 import struct
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from novel_creator.cli import ToolError
 
@@ -222,6 +222,38 @@ Hún hvíslaði `scene-abc` aftur.
         self.assertGreater(len(mp3), 512)
         self.assertEqual(mp3[0], 0xFF)
         self.assertEqual(mp3[1] & 0xE0, 0xE0)
+
+    def test_chapter_tail_is_appended_once_after_all_narration_before_flush(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        for chapter in ("Short chapter.", "Long chapter. " * 130):
+            with self.subTest(chapter_length=len(chapter)):
+                connection = RealtimeConnection()
+                encoder = Mock()
+                encoder.encode.return_value = b"encoded"
+                encoder.flush.return_value = b"flushed"
+                output = io.BytesIO()
+                with (
+                    patch("websockets.sync.client.connect", return_value=connection),
+                    patch("lameenc.Encoder", return_value=encoder),
+                ):
+                    write_mp3("demo-key", chapter, output)
+
+                narration_count = len(connection.requests) - 1
+                narration_pcm = b"".join(
+                    struct.pack("<h", round(10000 * math.sin(sample / 20)))
+                    for sample in range(4800)
+                )
+                self.assertEqual(encoder.method_calls, [
+                    call.set_in_sample_rate(24000),
+                    call.set_channels(1),
+                    call.set_bit_rate(64),
+                    call.set_quality(2),
+                    *[call.encode(narration_pcm)] * narration_count,
+                    call.encode(bytes(36000)),  # 0.75 s at 24 kHz, 16-bit mono.
+                    call.flush(),
+                ])
+                self.assertEqual(output.getvalue(), b"encoded" * (narration_count + 1) + b"flushed")
 
     def test_custom_delivery_is_applied_to_every_chunk_without_editing_manuscript(self):
         from novel_creator.audiobook_audio import write_mp3, _INSTRUCTIONS
