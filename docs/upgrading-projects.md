@@ -7,8 +7,7 @@ Do not initialize over an existing novel or convert formats to obtain a skill.
 
 ## Upgrade to 0.10.10
 
-This is an unpublished candidate; the following commands are usable after
-publication. The patch changes the narration runtime, not project-local skills
+The published patch changes the narration runtime, not project-local skills
 or story formats. Install the matching version in an external environment:
 
 ```text
