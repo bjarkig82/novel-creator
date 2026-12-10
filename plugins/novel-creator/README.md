@@ -6,7 +6,7 @@ for new format-1 notebooks, and `novel-audiobook` for choosing narration
 settings with the matching 0.10.10 CLI.
 The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
 
-The 0.10.10 CLI is published on PyPI. The annotated `v0.10.10` source tag is pending; the previous tagged plugin remains available at `v0.10.9`.
+The current published plugin is available from the verified annotated `v0.10.10` source tag; the matching CLI is available on PyPI.
 [0.10.10 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.10.md) ·
 [Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-01010)
 
