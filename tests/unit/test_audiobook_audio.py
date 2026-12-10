@@ -19,11 +19,13 @@ extras_available = all(
 
 
 class RealtimeConnection:
-    def __init__(self, *, status="completed", send_audio=True):
+    def __init__(self, *, status="completed", send_audio=True, transcripts=None, frequencies=None):
         self.status = status
         self.send_audio = send_audio
         self.events = []
         self.requests = []
+        self.transcripts = iter(transcripts) if transcripts is not None else None
+        self.frequencies = iter(frequencies) if frequencies is not None else None
 
     def __enter__(self):
         return self
@@ -40,14 +42,23 @@ class RealtimeConnection:
             response_id = f"resp_{len(self.requests)}"
             self.events.append({"type": "response.created", "response": {"id": response_id}})
             if self.send_audio:
+                frequency = next(self.frequencies) if self.frequencies is not None else 20
                 pcm = b"".join(
-                    struct.pack("<h", round(10000 * math.sin(sample / 20)))
+                    struct.pack("<h", round(10000 * math.sin(sample / frequency)))
                     for sample in range(4800)
                 )
                 self.events.append({
                     "type": "response.output_audio.delta",
                     "response_id": response_id,
                     "delta": base64.b64encode(pcm).decode("ascii"),
+                })
+            transcript = (next(self.transcripts) if self.transcripts is not None else
+                          request["response"]["input"][0]["content"][0]["text"])
+            if transcript is not None:
+                self.events.append({
+                    "type": "response.output_audio_transcript.done",
+                    "response_id": response_id,
+                    "transcript": transcript,
                 })
             self.events.append({
                 "type": "response.done",
@@ -267,6 +278,40 @@ Hún hvíslaði `scene-abc` aftur.
         self.assertTrue(all(response["instructions"].startswith(_INSTRUCTIONS) and
                             "Pause after dialogue." in response["instructions"] for response in responses))
         self.assertEqual("".join(r["input"][0]["content"][0]["text"] for r in responses), chapter)
+
+    def test_unscripted_opening_is_discarded_and_retried(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        chapter = "Í birtu. Þóra beið."
+        connection = RealtimeConnection(transcripts=["Of course, here is the chapter. " + chapter,
+                                                     "Í BIRTU — Þóra beið!"], frequencies=[7, 20])
+        output = io.BytesIO()
+        with patch("websockets.sync.client.connect", return_value=connection):
+            write_mp3("demo-key", chapter, output)
+        self.assertEqual(len(connection.requests), 3)
+        for request in connection.requests[1:]:
+            self.assertEqual(request["response"]["input"][0]["content"][0]["text"], chapter)
+        self.assertIn("No preamble", connection.requests[-1]["response"]["instructions"])
+        clean = io.BytesIO()
+        with patch("websockets.sync.client.connect", return_value=RealtimeConnection()):
+            write_mp3("demo-key", chapter, clean)
+        self.assertEqual(output.getvalue(), clean.getvalue())
+
+    def test_missing_or_wrong_opening_fails_after_one_retry(self):
+        from novel_creator.audiobook_audio import write_mp3
+
+        for transcripts in ([None, None], ["A preface. Private words."] * 2,
+                            ["Private", "Private"]):
+            with self.subTest(transcripts=transcripts):
+                connection = RealtimeConnection(transcripts=transcripts)
+                output = io.BytesIO()
+                with (patch("websockets.sync.client.connect", return_value=connection),
+                      self.assertRaisesRegex(ToolError, "Could not verify the narration opening") as caught):
+                    write_mp3("demo-key", "Private words.", output)
+                self.assertEqual(caught.exception.code, 5)
+                self.assertNotIn("Private", str(caught.exception))
+                self.assertEqual(len(connection.requests), 3)
+                self.assertEqual(output.getvalue(), b"")
 
     def test_rejects_empty_and_partial_provider_responses(self):
         from novel_creator.audiobook_audio import write_mp3

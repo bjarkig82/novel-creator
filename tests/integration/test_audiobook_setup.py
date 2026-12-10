@@ -397,6 +397,43 @@ class AudiobookSetup(unittest.TestCase):
         self.assertEqual(cli('setup', *selected)[0], 3)
         self.assertEqual(archive.read_bytes(), b'Retained legacy history')
 
+    def test_generation_rejects_unverified_opening_without_replacing_mp3(self):
+        from tests.unit.test_audiobook_audio import RealtimeConnection, extras_available
+        if not extras_available:
+            self.skipTest("Install novel-creator[audiobook] for provider tests")
+        initialize_notebook(self.root)
+        chapter = 'manuscript/chapters/crossing.md'
+        (self.root / chapter).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / chapter).write_text('# Crossing\n\nA boat arrived.', encoding='utf-8')
+        (self.root / '.novel').write_bytes(b'OPENAI_API_KEY=sk-synthetic\n')
+        destination = self.root / 'audiobook/chapters/crossing.mp3'
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(b'existing MP3')
+        command = ['audiobook', 'generate', '--novel', str(self.root), '--json', '--chapter', chapter]
+        bad = 'Of course, here is your chapter. Crossing. A boat arrived.'
+        connection = RealtimeConnection(transcripts=[bad, bad])
+        with (patch('websockets.sync.client.connect', return_value=connection),
+              contextlib.redirect_stdout(io.StringIO()) as output,
+              contextlib.redirect_stderr(io.StringIO())):
+            code = main(command)
+        result = json.loads(output.getvalue())
+        self.assertEqual(code, 5, result)
+        self.assertIn('Could not verify the narration opening', output.getvalue())
+        self.assertNotIn(bad, output.getvalue())
+        self.assertEqual(result['data']['failed_chapter'], chapter)
+        self.assertEqual(result['data']['files'], [])
+        self.assertEqual(destination.read_bytes(), b'existing MP3')
+        self.assertEqual(list(destination.parent.iterdir()), [destination])
+        connection = RealtimeConnection(transcripts=[bad, 'Crossing. A boat arrived.'])
+        with (patch('websockets.sync.client.connect', return_value=connection),
+              contextlib.redirect_stdout(io.StringIO()) as output,
+              contextlib.redirect_stderr(io.StringIO())):
+            code = main(command)
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertTrue(destination.read_bytes().startswith(b'\xff'))
+        self.assertEqual(len(connection.requests), 3)
+        self.assertEqual(list(destination.parent.iterdir()), [destination])
+
     def test_empty_path_does_not_select_current_book(self):
         initialize_notebook(self.root)
         with patch('os.getcwd', return_value=str(self.root)), self.assertRaises(ToolError):

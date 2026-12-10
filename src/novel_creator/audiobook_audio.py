@@ -7,6 +7,7 @@ import re
 import socket as network_socket
 import threading
 import time
+import unicodedata
 from html.parser import HTMLParser
 from typing import BinaryIO
 
@@ -19,6 +20,8 @@ _RATE = 24000
 _CHAPTER_TAIL_SECONDS = 0.75
 _CHUNK_CHARS = 1000
 _SEND_TIMEOUT = 20
+_OPENING_WORDS = 12
+_NARRATION_ATTEMPTS = 2
 _INSTRUCTIONS = (
     "You are an audiobook narrator. Speak the supplied text verbatim, "
     "in its original language. Narrate it naturally and preserve its words and order. "
@@ -257,6 +260,18 @@ def _session(socket, voice):
             return
 
 
+def _opening_words(text):
+    # Ignore presentation differences, but preserve wording, order and accents.
+    normalized = unicodedata.normalize("NFC", text.casefold()).replace("’", "'")
+    normalized = re.sub(r"(?<=\w)'(?=\w)", "", normalized)
+    return re.findall(r"[^\W_]+", normalized)[:_OPENING_WORDS]
+
+
+def _opening_matches(text, transcript):
+    expected = _opening_words(text)
+    return bool(expected) and _opening_words(transcript)[:len(expected)] == expected
+
+
 def _narrate(socket, text, instructions):
     _send(socket, {
         "type": "response.create",
@@ -274,6 +289,7 @@ def _narrate(socket, text, instructions):
 
     response_id = None
     pcm = bytearray()
+    transcript_parts = []
     for event in _events(socket, 120):
         if event["type"] == "response.created":
             response_id = event["response"]["id"]
@@ -282,12 +298,26 @@ def _narrate(socket, text, instructions):
             # Limit one response to two minutes of 24 kHz 16-bit mono PCM.
             if len(pcm) > _RATE * 2 * 120:
                 raise ToolError(5, "OpenAI Realtime exceeded the narration audio limit.")
+        elif event["type"] == "response.output_audio_transcript.done" and event["response_id"] == response_id:
+            transcript_parts.append(event["transcript"])
         elif event["type"] == "response.done" and event["response"]["id"] == response_id:
             if event["response"]["status"] != "completed":
                 raise ToolError(5, "OpenAI Realtime did not complete the narration.")
             if not pcm or len(pcm) % 2:
                 raise ToolError(5, "OpenAI Realtime returned empty or invalid narration audio.")
-            return bytes(pcm)
+            return bytes(pcm), " ".join(transcript_parts)
+
+
+def _verified_narration(socket, text, instructions):
+    for attempt in range(_NARRATION_ATTEMPTS):
+        prompt = instructions
+        if attempt:
+            prompt += "\nStart immediately with the exact first words of the manuscript. No preamble."
+        pcm, transcript = _narrate(socket, text, prompt)
+        if _opening_matches(text, transcript):
+            return pcm
+    raise ToolError(5, "Could not verify the narration opening against the manuscript "
+                       "after retrying. No replacement MP3 was published for this chapter.")
 
 
 def _encode(encoder, output, pcm=None):
@@ -330,7 +360,7 @@ def write_mp3(key: str, text: str, output: BinaryIO, *, voice=DEFAULT_VOICE, dir
                 instructions += "\nApply these notes only to delivery, preserving every word: " + direction
             for chunk in _chunks(text):
                 if chunk.strip():
-                    _encode(encoder, output, _narrate(socket, chunk, instructions))
+                    _encode(encoder, output, _verified_narration(socket, chunk, instructions))
     except invalid_status as error:
         if error.response.status_code in {401, 403}:
             message = "OpenAI Realtime rejected the API key or model access."

@@ -102,6 +102,15 @@ file on separate lines and keep the file Git-ignored and untracked. Generation
 sends the selected prose to OpenAI, can incur API charges, and produces
 AI-generated narration.
 
+The generator checks the
+opening words of each narration chunk against the provider's audio transcript.
+If the opening differs or the transcript is unavailable, it discards that
+attempt and retries once (which can incur extra charges). If it still cannot
+verify the opening, generation reports the failed chapter without replacing its
+existing MP3. The check ignores casing and punctuation but can reject transcript
+wording differences; it is not independent speech recognition or a guarantee
+that the entire narration is verbatim.
+
 For direct use, pass one `--chapter` per saved Markdown file under the book’s
 `manuscript/` directory.
 The following command exports `audiobook/chapters/chapter-two.mp3`.
