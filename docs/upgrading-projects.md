@@ -5,6 +5,67 @@ instructions require an explicit project update as well. Keep the configured
 Python environment outside the novel and open the intended novel folder in Codex.
 Do not initialize over an existing novel or convert formats to obtain a skill.
 
+## Audiobook scripts
+
+Install a build that contains the script workflow in a Python environment
+outside the book. The published 0.10.10 release predates this feature. From the
+development checkout, use `python -m pip install -e .` for script preparation
+and checks, or `python -m pip install -e '.[audiobook]'` if you also generate
+MP3s. Once the feature is published, use the version pinned in its release
+notes and include `[audiobook]` for MP3 generation.
+
+**New legacy novel or Markdown notebook.** Initialize normally from the new
+environment. A legacy book or project-managed notebook receives the updated
+`novel-audiobook` skill and default routing. For a plugin-managed notebook,
+enable the matching plugin in your host. If you initialized a legacy novel
+with custom root instructions, run `audiobook setup --novel BOOK` to add
+the audiobook routing. Run the same command for commented narration settings
+in the private `.novel` file when needed.
+
+**Existing Markdown notebook.** In the updated environment, run
+`novel-creator audiobook setup --novel BOOK --json` once. If the notebook
+retains a legacy directory, add `--format novel-notebook`. Setup refreshes a
+recognized generated audiobook instruction block and the recognized previous
+project skill for each selected host. It preserves the surrounding instructions,
+production files, manuscript, history and Git staging. Setup can add the
+usual commented narration examples to the ignored local configuration. If
+setup identifies a customized, missing tracked or redirected resource, review
+the reported path and reconcile it before retrying. For a plugin-managed
+notebook, update or enable the matching plugin as well. The plugin supplies
+the skill in that layout.
+
+**Existing legacy novel.** Update the pinned book framework to the published
+version containing audiobook scripts when it becomes available. The pinned
+release updater verifies the installed resources against their published
+source, then prepares a reviewable update. Installing a development build in
+the external environment already enables its script commands, but the local
+legacy skill stays pinned until a compatible published update can be applied.
+Before previewing, review and commit intended pending audiobook setup edits
+to `AGENTS.md` and `.gitignore`. The updater rejects outstanding staged or
+unstaged edits to affected shared resources.
+Use that published version as `VERSION`, the external interpreter as
+`CONTROLLER`, and the book interpreter as `RUNTIME`.
+
+```text
+CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version VERSION --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version VERSION --expected-head REVIEWED_HEAD --json
+novel-creator audiobook setup --novel BOOK --json
+```
+
+Review the preview before applying it. Application creates a framework commit
+containing the updated pinned skill and replaces the full root instructions
+only when it can establish generated-default ownership. It preserves unrelated
+staging and story history. Resolve a stale preview by reviewing a fresh one.
+Preserve custom installed resources and reconcile any conflict reported in
+the preview. Afterward, setup can refresh a recognized audiobook block in
+custom instructions while keeping the surrounding text, or add a missing
+block. Setup also ensures the local ignore rules and commented settings examples.
+
+**Reload the book.** Reopen the book or reload its project instructions and
+skills in Codex or Claude Code. Verify the `novel-audiobook` skill in the active
+project or enabled plugin. Ask to plan casting or prepare a sample to use the
+[audiobook scripts workflow](functionality.md#casting-and-editable-scripts).
+
 ## Upgrade to 0.10.10
 
 The published patch changes the narration runtime, not project-local skills

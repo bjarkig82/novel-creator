@@ -20,7 +20,7 @@ class PluginBundleTests(unittest.TestCase):
         actual = {p.parent.name for p in (PLUGIN / 'skills').glob('*/SKILL.md')}
         self.assertEqual(actual, expected)
         for path in (PLUGIN / 'skills').glob('*/SKILL.md'):
-            text = path.read_text()
+            text = path.read_text(encoding='utf-8')
             self.assertRegex(text, r'\ndescription: Use when ')
             self.assertNotIn('../../../.novel-notebook', text)
             for target in re.findall(r'\]\(([^)]+)\)', text):
@@ -49,6 +49,22 @@ class PluginBundleTests(unittest.TestCase):
                      'every role', 'another batch', 'canon', 'history'):
             self.assertIn(term, development)
 
+
+    def assert_audiobook_workflow(self, text):
+        text = ' '.join(text.split())
+        for term in ('audiobook script source', 'audiobook script check', 'audiobook script mark-ready',
+                     '--sample', '--manuscript-only', 'prepared_text', 'source_sha256', 'accepted-fallback',
+                     'hybrid cast', 'never supplies MP3 passages', 'matches unambiguously', 'recoverable copy',
+                     'exact current script bytes', 'preserve both copies',
+                     'single-line or null', 'each synthesis chunk', 'stable chapter ID', 'explicit request', 'single-link file'):
+            self.assertTrue(term in text, f'Audiobook workflow is missing {term!r}')
+
+    def test_audiobook_workflow_is_bundled_for_each_host(self):
+        for path in (PLUGIN / 'skills/novel-audiobook/SKILL.md',
+                     ROOT / 'adapters/codex/skills/novel-audiobook/SKILL.md',
+                     ROOT / 'adapters/codex/notebook/skills/novel-audiobook/SKILL.md'):
+            with self.subTest(path=path):
+                self.assert_audiobook_workflow(path.read_text(encoding='utf-8'))
 
     def test_setup_contract(self):
         text = (PLUGIN / 'skills/setup/SKILL.md').read_text()
@@ -90,6 +106,7 @@ class PluginBundleTests(unittest.TestCase):
                     prefix = '' if suffix == 'plugin' else 'plugins/novel-creator/'
                     self.assertIn(prefix + 'plugin.json', names)
                     self.assertIn(prefix + 'scripts/bootstrap.py', names)
+                    self.assert_audiobook_workflow(archive.read(prefix + 'skills/novel-audiobook/SKILL.md').decode())
                     self.assertEqual({n for n in names if n.endswith('/SKILL.md')},
                                      {prefix + 'skills/' + name + '/SKILL.md' for name in
                                       ('setup', 'novel-outline', 'novel-book-idea', 'novel-premise',
@@ -165,4 +182,6 @@ class PluginBundleTests(unittest.TestCase):
                 self.assertIn('scripts/bootstrap.py', archive.namelist())
             with zipfile.ZipFile(next(output.glob('*.whl'))) as archive:
                 self.assertIn('novel_creator/claude/notebook/CLAUDE.fragment.md', archive.namelist())
+                for prefix in ('novel_creator/codex/', 'novel_creator/codex/notebook/'):
+                    self.assert_audiobook_workflow(archive.read(prefix + 'skills/novel-audiobook/SKILL.md').decode())
                 self.assertFalse(any('/plugins/novel-creator/' in name for name in archive.namelist()))

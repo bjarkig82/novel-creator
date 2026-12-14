@@ -20,6 +20,12 @@ _AUDIOBOOK_IGNORE = b'/audiobook/\n'
 _START = b'<!-- novel-creator:audiobook:start -->'
 _END = b'<!-- novel-creator:audiobook:end -->'
 _MARKER = b'<!-- novel-creator:audiobook:'
+# Published resources, normalized to LF for Windows checkouts.
+_PREVIOUS_ROUTING_DIGESTS = {
+    '7d6f0817f795f621a6549c3762ad48508eb870f27379d2151364e59cfaad83fa',  # 0.10.8
+    'b9ad89b2839c1b416cf432413d20a1a4c0a27d39dcc3263b037ff387346adc1b',  # 0.10.10
+}
+_PREVIOUS_NOTEBOOK_SKILL = 'bbf40275037ce0035b5d3dec0a3f3fe8e2ccb874f5e167fbf12b40a4de720186'  # 0.10.10
 
 
 def guard_path(path):
@@ -230,13 +236,13 @@ def _with_routing(raw, routing):
         return _append(raw, routing, separated=True)
     if _has_routing(comparable, routing):
         return raw
-    # Refresh only the exact generated block from 0.10.8, preserving writer bytes.
+    # Refresh only exact published blocks, preserving the writer’s surrounding bytes.
     previous = re.search(rb'(?m)^' + re.escape(_START) + rb'\r?\n.*?^' +
                          re.escape(_END) + rb'(?=\r?$)', raw, re.S)
     if comparable.count(_MARKER) == 2 and previous:
         block = previous.group()
         digest = hashlib.sha256(block.replace(b'\r\n', b'\n')).hexdigest()
-        if digest == '7d6f0817f795f621a6549c3762ad48508eb870f27379d2151364e59cfaad83fa':
+        if digest in _PREVIOUS_ROUTING_DIGESTS:
             newline = b'\r\n' if b'\r\n' in block else b'\n'
             return raw[:previous.start()] + routing.rstrip(b'\n').replace(b'\n', newline) + raw[previous.end():]
     raise ToolError(3, 'Existing audiobook instructions differ. Reconcile the marked block before setup.')
@@ -285,7 +291,7 @@ def _read_controlled(path, *, required=False, limit=None):
     return raw, info
 
 
-def _replace(path, raw, original, info, *, private_directory=None):
+def _replace(path, raw, original, info, *, private_directory=None, label=None):
     # Private data must never enter a temporary file in the Git working tree.
     directory = private_directory or path.parent
     fd, name = tempfile.mkstemp(prefix='.novel-audiobook-setup-', dir=directory)
@@ -301,6 +307,8 @@ def _replace(path, raw, original, info, *, private_directory=None):
         if current != original or (info is None) != (current_info is None) or (
                 info is not None and (not os.path.samestat(info, current_info)
                                       or info.st_mode != current_info.st_mode)):
+            if label:
+                raise ToolError(3, f'The {label} changed before saving. Check the file and try again.')
             raise ToolError(3, 'An audiobook setup file changed before replacement. Run setup again.')
         os.replace(temporary, path)
     finally:
@@ -338,15 +346,26 @@ def _config_change(root, *, voice=None, direction=None, examples=False):
     return None
 
 
+@contextmanager
+def _setup_resource(relative):
+    try:
+        yield
+    except ToolError as error:
+        error.affected_refs = [relative]
+        error.args = (f'{error} ({relative})',)
+        raise
+
+
 def _apply_change(root, change, changed, *, private_directory=None):
     relative, desired, original, info = change
-    path = guard_path(root / relative)
-    if private_directory:
-        require_local_path(root, relative)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _replace(path, desired, original, info, private_directory=private_directory)
-    changed.append(relative)
-    storage.fsync_directory(path.parent)
+    with _setup_resource(relative):
+        path = guard_path(root / relative)
+        if private_directory:
+            require_local_path(root, relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _replace(path, desired, original, info, private_directory=private_directory)
+        changed.append(relative)
+        storage.fsync_directory(path.parent)
 
 
 def configure(novel, *, book_format=None, voice=None, direction=None):
@@ -374,13 +393,21 @@ def _notebook_skills(root, hosts):
     for host in hosts:
         directory = '.agents' if host == 'codex' else '.claude'
         relative = directory + '/skills/novel-audiobook/SKILL.md'
-        original, info = _read_controlled(root / relative)
-        if info is not None and original.replace(b'\r\n', b'\n') == desired:
-            continue
-        if info is not None or _is_tracked(root, relative):
-            raise ToolError(3, 'Reconcile the customized or deleted audiobook skill before setup.',
-                            affected_refs=[relative])
-        planned.append((relative, desired, original, info))
+        with _setup_resource(relative):
+            original, info = _read_controlled(root / relative)
+            if info is None:
+                if _is_tracked(root, relative):
+                    raise ToolError(3, 'Restore the deleted audiobook skill before setup.')
+            else:
+                normalized = original.replace(b'\r\n', b'\n')
+                if normalized == desired:
+                    continue
+                if hashlib.sha256(normalized).hexdigest() != _PREVIOUS_NOTEBOOK_SKILL:
+                    raise ToolError(3, 'Reconcile the customized audiobook skill before setup.')
+        replacement = desired
+        if b'\r\n' in original and b'\n' not in original.replace(b'\r\n', b''):
+            replacement = desired.replace(b'\n', b'\r\n')
+        planned.append((relative, replacement, original, info))
     return planned
 
 
@@ -397,9 +424,10 @@ def setup(novel, book_format=None):
         planned = []
         for relative in ('.gitignore', *instructions):
             path = root / relative
-            original, info = _read_controlled(path, required=relative != '.gitignore')
-            desired = (add_audiobook_ignore(original) if relative == '.gitignore'
-                       else _with_routing(original, routing))
+            with _setup_resource(relative):
+                original, info = _read_controlled(path, required=relative != '.gitignore')
+                desired = (add_audiobook_ignore(original) if relative == '.gitignore'
+                           else _with_routing(original, routing))
             if desired != original:
                 planned.append((relative, desired, original, info))
         planned.extend(_notebook_skills(root, hosts))

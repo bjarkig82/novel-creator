@@ -87,15 +87,16 @@ structural/install checks do not establish these behaviors.
 ## Chapter audiobooks
 
 Ask “Make an audiobook of chapters 2–4” from the book’s chat. Novel Creator
-reads saved manuscript Markdown, including uncommitted edits, and writes one
-MP3 per selected chapter under the book’s Git-ignored `audiobook/` folder. Open
+reads the selected saved manuscript, including uncommitted edits, and uses an
+approved chapter script when one is present. It writes one MP3 per selected chapter
+under the book’s Git-ignored `audiobook/` folder. Open
 the returned files in your media player. A new export replaces each selected
 MP3 only after the complete replacement is ready. Each chapter ends with an
 additional 0.75 seconds of silence after the generated narration.
 
-In the Python environment you use for the CLI, install the optional audiobook
-extra with `python -m pip install 'novel-creator[audiobook]==0.10.8'`. For an
-existing book, follow [audiobook setup for existing projects](upgrading-projects.md#chapter-audiobooks).
+The base package includes the Markdown parser for script preparation and
+validation, which need no API key. Install the optional audiobook extra to
+generate MP3s. See the [audiobook scripts installation and upgrade steps](upgrading-projects.md#audiobook-scripts).
 In the book’s root, add one `OPENAI_API_KEY=your-key-here` line to its local
 `.novel` file using your own OpenAI API key. Keep the other settings in that
 file on separate lines and keep the file Git-ignored and untracked. Generation
@@ -120,16 +121,58 @@ novel-creator audiobook generate --novel "My Novel" --chapter manuscript/chapter
 ```
 
 Notebook chats use the manuscript index to resolve titles, numbers, and ranges.
-In legacy books, identify the saved chapter paths under `manuscript/`. If a run
-stops partway through, its result lists the completed files and identifies the
-failed chapter.
+In legacy books, identify the saved chapter paths under `manuscript/`. Each
+completed MP3 reports its source, `script` or `manuscript`. The command checks
+all selected chapters before requesting audio. A draft, stale or invalid script
+stops generation and identifies the affected chapter. Add `--manuscript-only`
+to use the manuscript for the entire selection while you work on a script.
+If synthesis stops partway through, the result lists the completed files and
+identifies the failed chapter.
+
+### Casting and editable scripts
+
+Ask the `novel-audiobook` skill to suggest a narrator and cast for the book.
+It uses the book brief, character and style notes, prior casting and a saved
+scene to suggest how the book should sound. A starting point is a hybrid cast
+where the narrator plays most parts and selected recurring characters have
+dedicated voices. Choose the cast for your book and review one editable sample
+scene before expanding to chapters.
+
+After you authorize saving, the skill can write the cast guide, sample and
+chapter drafts under `audiobook-scripts/`. You can version these production
+files with the book. The sample is a text preview and can supply reviewed
+passages to a chapter draft where the source still matches. An audio audition
+requires a separate request. Chapter scripts keep the prepared wording and
+order from the manuscript, with playback cues and cast assignments in
+separate fields. The skill flags uncertain speaker attribution for you to
+resolve or accept as a narrator fallback. It uses neutral narration for
+intentional ambiguity so the performance preserves the reveal.
+
+For direct inspection and validation, use the book path and a selected saved
+chapter. `source` reports the exact prepared text, file paths, chapter identity
+and fingerprint that the script should use. `check` validates the coverage,
+source and cast references. Add `--sample` to check the saved sample. Use
+`mark-ready` after reviewing the chapter and resolving or accepting its
+attribution flags.
+
+```text
+novel-creator audiobook script source --novel BOOK --chapter manuscript/chapters/example.md --json
+novel-creator audiobook script check --novel BOOK --chapter manuscript/chapters/example.md --json
+novel-creator audiobook script mark-ready --novel BOOK --chapter manuscript/chapters/example.md --json
+```
+
+Chapter scripts use stable chapter IDs in notebooks and mirror the
+manuscript-relative paths in legacy books. When prepared chapter text changes,
+ask the skill to refresh the script. It keeps reviewed cues where passages match
+unambiguously, flags unmatched choices and saves authorized refreshes as drafts
+for review. Valid direct cue or role edits preserve readiness. Shared casting
+changes apply the next time you generate a chapter that uses the role.
 
 <a id="voice-and-delivery-in-the-development-build"></a>
 
 ### Voice and delivery
 
-In 0.10.9, run `audiobook setup` for commented
-examples in `.novel`. Set `AUDIOBOOK_VOICE` for the book's narrator and
+Run `audiobook setup` for commented examples in `.novel`. Set `AUDIOBOOK_VOICE` for the book's narrator and
 `AUDIOBOOK_DIRECTION` for delivery notes. Use one assignment per line.
 
 ```dotenv
@@ -138,14 +181,16 @@ AUDIOBOOK_DIRECTION="Read with quiet curiosity. Pause after important observatio
 ```
 
 Use `novel-creator audiobook generate --help` for the supported Realtime voices.
-Each one-off flag overrides its matching project setting for this run. With no
-voice setting the narrator is Marin. With no direction setting the original
-verbatim narration instructions apply. Delivery notes go to OpenAI alongside
+A one-off narrator flag overrides the matching value in the script’s narrator
+cast entry and then the book’s narration default. Roles without a dedicated
+voice use the narrator voice. Roles with dedicated voices keep them, and the
+most specific applicable delivery cue takes precedence. With no voice setting
+the narrator is Marin. Delivery notes go to OpenAI alongside
 the request. The generator sends the prepared chapter wording in its original
 order. The provider produces the spoken performance.
 
 ```text
-novel-creator audiobook generate --novel BOOK --chapter manuscript/chapters/example.md --direction "Leave more room between dialogue turns."
+novel-creator audiobook generate --novel BOOK --chapter manuscript/chapters/example.md --manuscript-only --direction "Leave more room between dialogue turns."
 ```
 
 Ask the optional `novel-audiobook` skill to suggest a narrator. It reads the
@@ -155,7 +200,7 @@ both settings as book defaults. The skill uses a dedicated command that keeps
 credentials and unrelated settings out of the chat.
 
 For an active format-1 notebook with a retained legacy directory, add
-`--format novel-notebook` to audiobook setup, generation and configuration.
+`--format novel-notebook` to audiobook setup, script commands, generation and configuration.
 The command checks notebook metadata and uses the selected notebook in place.
 
 ## Optional session debugging

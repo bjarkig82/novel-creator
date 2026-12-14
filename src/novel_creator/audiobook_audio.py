@@ -1,8 +1,12 @@
 """Prepare chapter prose and encode OpenAI Realtime narration as an MP3."""
 
 import base64
+from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import groupby
 import json
 import logging
+from operator import attrgetter
 import re
 import socket as network_socket
 import threading
@@ -53,11 +57,18 @@ _PROJECT_ENVELOPE_KEYS = {"format", "kind", "id"}
 _SENTENCE_END = re.compile(r"""[.!?…][”’"'»)\]]*\s+""")
 
 
+@dataclass(frozen=True)
+class SpeechPassage:
+    text: str
+    voice: str
+    direction: str | None
+
+
 def _markdown_parser():
     try:
         from markdown_it import MarkdownIt
     except ImportError:
-        raise _missing_dependencies() from None
+        raise ToolError(4, 'The Markdown parser is unavailable. Reinstall novel-creator with its dependencies.') from None
     return MarkdownIt("commonmark")
 
 
@@ -67,16 +78,12 @@ def _audio_dependencies():
         from websockets.exceptions import InvalidStatus, WebSocketException
         from websockets.sync.client import connect
     except ImportError:
-        raise _missing_dependencies() from None
+        raise ToolError(4, 'Install the audiobook dependencies with pip install "novel-creator[audiobook]".') from None
     return Encoder, connect, InvalidStatus, WebSocketException
 
 
-def _missing_dependencies():
-    return ToolError(4, 'Install the audiobook dependencies with pip install "novel-creator[audiobook]".')
-
-
 def require_audio_dependencies() -> None:
-    """Check that the optional audiobook libraries load in this interpreter."""
+    """Check that the Markdown parser and audio libraries load in this interpreter."""
     _markdown_parser()
     _audio_dependencies()
 
@@ -272,6 +279,15 @@ def _opening_matches(text, transcript):
     return bool(expected) and _opening_words(transcript)[:len(expected)] == expected
 
 
+def validate_script_passage(text: str, position: int) -> None:
+    """Require every nonblank chunk to have a verifiable opening."""
+    for number, chunk in enumerate(_chunks(text), 1):
+        if chunk.strip() and not _opening_words(chunk):
+            raise ToolError(2, f'Audiobook passage {position}, chunk {number}, has no words or numbers '
+                            'to verify in the narration. Join standalone punctuation to adjacent '
+                            'spoken text or adjust the passage boundaries.')
+
+
 def _narrate(socket, text, instructions):
     _send(socket, {
         "type": "response.create",
@@ -331,7 +347,18 @@ def _encode(encoder, output, pcm=None):
 
 def write_mp3(key: str, text: str, output: BinaryIO, *, voice=DEFAULT_VOICE, direction=None) -> None:
     """Generate one chapter, writing MP3 data to the caller's stream."""
-    if not text.strip():
+    _write_passages(key, (SpeechPassage(text, voice, direction),), output)
+
+
+def write_script_mp3(key: str, passages: Sequence[SpeechPassage], output: BinaryIO) -> None:
+    """Render resolved script passages into one ordered chapter MP3."""
+    for position, passage in enumerate(passages, 1):
+        validate_script_passage(passage.text, position)
+    _write_passages(key, passages, output)
+
+
+def _write_passages(key, passages, output):
+    if not passages or any(not passage.text.strip() for passage in passages):
         raise ToolError(2, "The selected chapter has no readable text to narrate.")
     encoder_type, connect, invalid_status, socket_error = _audio_dependencies()
     encoder = encoder_type()
@@ -346,21 +373,26 @@ def write_mp3(key: str, text: str, output: BinaryIO, *, voice=DEFAULT_VOICE, dir
     logger.addHandler(logging.NullHandler())
     logger.disabled = True
     try:
-        with connect(
-            _ENDPOINT,
-            additional_headers={"Authorization": f"Bearer {key}"},
-            open_timeout=20,
-            close_timeout=5,
-            proxy=None,
-            logger=logger,
-        ) as socket:
-            _session(socket, voice)
-            instructions = _INSTRUCTIONS
-            if direction:
-                instructions += "\nApply these notes only to delivery, preserving every word: " + direction
-            for chunk in _chunks(text):
-                if chunk.strip():
-                    _encode(encoder, output, _verified_narration(socket, chunk, instructions))
+        # Realtime locks the voice once a session has produced audio.
+        for voice, run in groupby(passages, key=attrgetter("voice")):
+            with connect(
+                _ENDPOINT,
+                additional_headers={"Authorization": f"Bearer {key}"},
+                open_timeout=20,
+                close_timeout=5,
+                proxy=None,
+                logger=logger,
+            ) as socket:
+                _session(socket, voice)
+                for passage in run:
+                    instructions = _INSTRUCTIONS
+                    if passage.direction:
+                        if "\n" in passage.direction:
+                            instructions += "\nWhen delivery notes conflict, follow the later note."
+                        instructions += "\nApply these notes only to delivery, preserving every word: " + passage.direction
+                    for chunk in _chunks(passage.text):
+                        if chunk.strip():
+                            _encode(encoder, output, _verified_narration(socket, chunk, instructions))
     except invalid_status as error:
         if error.response.status_code in {401, 403}:
             message = "OpenAI Realtime rejected the API key or model access."

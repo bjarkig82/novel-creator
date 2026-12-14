@@ -174,24 +174,30 @@ no guaranteed recovery in another chat or after interruption.
 <!-- novel-creator:audiobook:start -->
 ## Chapter audiobooks
 
-Only an explicit audiobook or narration request authorizes this operation. Requests
-for help or explanation are read-only. In a notebook, resolve chapter numbers,
-ranges, titles and IDs through the manuscript index and verify the current
-saved files that own those chapters. In a legacy book, use explicitly
-established saved Markdown paths below `manuscript/`. Ask only to resolve
-ambiguity. Do not save chat drafts, create a writing exchange or checkpoint,
-or capture manuscript text or the key for diagnostics.
+For a casting, sample or script request, use the installed `novel-audiobook`
+skill. It reads the canonical saved source with `audiobook script source` and
+checks the approved production files locally. Audio generation requires a
+separate explicit request. Help and explanation are read-only. Save scripts
+only with the writer's authorization under the book's save rules.
 
-Before running, tell the writer that the selected saved text goes to OpenAI,
-the voice is AI-generated, and API charges may apply. From an audiobook-enabled
-Novel Creator package environment, invoke
+In a notebook, resolve chapter numbers, ranges, titles and IDs through the
+manuscript index and verify the owning saved files. In a legacy book, use
+established saved Markdown paths below `manuscript/`. Ask only to resolve
+ambiguity. Keep chat drafts, writing exchanges, checkpoints and diagnostic
+collection of manuscript text or keys out of this workflow.
+
+Before generating audio, tell the writer that the selected saved text goes to
+OpenAI, the voice is AI-generated, and API charges may apply. From an
+audiobook-enabled package environment, invoke
 `novel-creator audiobook generate --novel PATH --chapter RELATIVE.md --json`,
-repeating `--chapter` in the selected order. Pass explicit arguments without
-shell interpolation of manuscript content or reading the key through tools.
-The command writes MP3s under the ignored `audiobook/` directory. Report the
-completed MP3 paths and the failed chapter if generation stops.
+repeating `--chapter` in the selected order. Pass explicit arguments. Keep manuscript content out of shell interpolation
+and never read the key through tools.
+The command uses matching ready scripts and reads the manuscript for chapters
+without a script. Draft, stale or invalid scripts stop the selection before
+synthesis. Use `--manuscript-only` for an explicitly requested manuscript
+export or narrator audition. MP3s go under the ignored `audiobook/` directory.
+Report their paths and sources, plus the failed chapter if generation stops.
 For a verified notebook that retains its legacy directory, add
-`--format novel-notebook`. To choose a voice and delivery direction, use the
-installed novel-audiobook skill when available. Recommendations stay in chat
-until the writer chooses a trial or approves saving specific defaults.
+`--format novel-notebook` to audiobook commands. Use the same skill to
+recommend a narrator or save explicitly approved narration settings.
 <!-- novel-creator:audiobook:end -->

@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from novel_creator import audiobook_project
 from novel_creator.audiobook_project import book_root, guard_path, require_local_path, setup
 from novel_creator.cli import ToolError, main
 from novel_creator.install import initialize as initialize_legacy
@@ -18,6 +19,8 @@ from novel_creator.notebook import initialize as initialize_notebook
 
 _START = b'<!-- novel-creator:audiobook:start -->'
 _END = b'<!-- novel-creator:audiobook:end -->'
+_PREVIOUS = Path(__file__).resolve().parents[1] / 'fixtures/audiobook-0.10.10'
+_SKILL = 'skills/novel-audiobook/SKILL.md'
 
 
 def routing(raw):
@@ -54,11 +57,15 @@ class AudiobookSetup(unittest.TestCase):
             self.assertEqual(raw.count(_END), 1)
             self.assertIn(b'novel-creator audiobook generate --novel PATH --chapter RELATIVE.md --json',
                           routing(raw))
+            self.assertIn(b'audiobook script source', routing(raw))
+            self.assertIn(b'--manuscript-only', routing(raw))
 
     def test_new_default_notebook_has_local_rules_and_routing(self):
         initialize_notebook(self.root)
         self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
         self.assert_configured('AGENTS.md')
+        self.assertIn('audiobook script mark-ready',
+                      (self.root / '.agents' / _SKILL).read_text(encoding='utf-8'))
         self.assertEqual(setup(self.root)['changed_paths'], ['.novel'])
         self.assertEqual(setup(self.root)['changed_paths'], [])
 
@@ -73,6 +80,8 @@ class AudiobookSetup(unittest.TestCase):
         initialize_legacy(self.root, '{"title":"Legacy"}')
         self.assertEqual((self.root / '.novel').read_bytes(), b'DEBUGGING=false\n')
         self.assert_configured('AGENTS.md')
+        self.assertIn('audiobook script mark-ready',
+                      (self.root / '.agents' / _SKILL).read_text(encoding='utf-8'))
         self.assertEqual(setup(self.root)['changed_paths'], ['.novel'])
         self.assertEqual(setup(self.root)['changed_paths'], [])
 
@@ -194,6 +203,123 @@ class AudiobookSetup(unittest.TestCase):
                     continue
                 with self.assertRaises(ToolError):
                     setup(root)
+
+    def test_legacy_preview_recognizes_published_and_appended_routing(self):
+        old = (_PREVIOUS / 'routing.md').read_bytes()
+        new = audiobook_project._routing()
+        self.assertNotEqual(old, new)
+        default = b'Generated book instructions.\n'
+        target = b'New generated book instructions.\n\n' + new
+        update = audiobook_project.updated_legacy_instructions
+        self.assertEqual(update(default + b'\n' + old, default + b'\n' + old, target), target)
+        self.assertEqual(update(default, default + b'\n' + old, target), target)
+        self.assertIsNone(update(default, default + b'Writer instructions.\n\n' + old, target))
+        self.assertIsNone(update(default + b'\n' + old,
+                                 default + b'\n' + old.replace(b'Only an explicit', b'Custom approval'), target))
+
+    def old_audiobook_notebook(self):
+        initialize_notebook(self.root, host='both')
+        # Preserve writer bytes around the exact published 0.10.10 block.
+        previous = routing((_PREVIOUS / 'routing.md').read_bytes())
+        for name in ('AGENTS.md', 'CLAUDE.md'):
+            path = self.root / name
+            raw = path.read_bytes()
+            path.write_bytes((raw.replace(routing(raw), previous)
+                              + b'\nWriter\'s adjacent instructions.').replace(b'\n', b'\r\n'))
+        current = {}
+        for host in ('.agents', '.claude'):
+            path = self.root / host / _SKILL
+            current[path] = path.read_bytes()
+            path.write_bytes((_PREVIOUS / 'novel-audiobook.skill.md').read_bytes().replace(b'\n', b'\r\n'))
+        self.git('add', '--', 'AGENTS.md', 'CLAUDE.md', '.agents', '.claude')
+        self.git('commit', '-qm', 'Published audiobook resources with writer instructions')
+        return current
+
+    def test_published_notebook_audiobook_resources_upgrade_only_owned_content(self):
+        skills = self.old_audiobook_notebook()
+        original = {name: (self.root / name).read_bytes() for name in ('AGENTS.md', 'CLAUDE.md')}
+        writer_files = {
+            'audiobook-scripts/sample.md': b'Writer sample',
+            'audiobook-scripts/cast.md': b'Writer casting',
+            'audiobook-scripts/chapters/chapter.md': b'Writer script',
+            'manuscript/chapters/chapter.md': b'Writer manuscript',
+            'audiobook/chapters/chapter.mp3': b'Existing MP3',
+            '.novel': (b'PRIVATE=kept\n# AUDIOBOOK_VOICE=marin\n'
+                       b'# AUDIOBOOK_DIRECTION="A prior setup example."\n'
+                       b'AUDIOBOOK_DIRECTION="Keep it steady."\n'),
+        }
+        for name, raw in writer_files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(raw)
+        self.git('add', '--', 'manuscript/chapters/chapter.md')
+        (self.root / 'manuscript/chapters/chapter.md').write_bytes(b'Unstaged manuscript')
+        writer_files['manuscript/chapters/chapter.md'] = b'Unstaged manuscript'
+        index = self.git('ls-files', '--stage', '-z')
+        head = self.git('rev-parse', 'HEAD')
+        self.assertCountEqual(setup(self.root)['changed_paths'],
+                              [*original, *(path.relative_to(self.root).as_posix() for path in skills)])
+        self.assertEqual(setup(self.root)['changed_paths'], [])
+        self.assertEqual(self.git('ls-files', '--stage', '-z'), index)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+        for name, raw in original.items():
+            current = (self.root / name).read_bytes()
+            self.assertEqual(current, raw.replace(routing(raw), routing(current)))
+            self.assertIn(b'audiobook script source', routing(current))
+            self.assertNotIn(b'\n', current.replace(b'\r\n', b''))
+        for path, raw in skills.items():
+            self.assertEqual(path.read_bytes(), raw.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+        for name, raw in writer_files.items():
+            self.assertEqual((self.root / name).read_bytes(), raw)
+        self.assertEqual(self.git('ls-files', '--others', '--exclude-standard', '--',
+                                  'audiobook-scripts/sample.md'),
+                         b'audiobook-scripts/sample.md\n')
+
+    def test_published_notebook_custom_and_redirected_resources_report_path_without_writes(self):
+        self.old_audiobook_notebook()
+        paths = ('AGENTS.md', 'CLAUDE.md', '.agents/' + _SKILL, '.claude/' + _SKILL, '.novel')
+        originals = {name: (self.root / name).read_bytes() for name in paths}
+        for name in paths[:4]:
+            with self.subTest(path=name):
+                path = self.root / name
+                edited = (originals[name] + b'Writer skill' if name.endswith('SKILL.md')
+                          else originals[name].replace(b'Only an explicit', b'Writer override for an explicit'))
+                path.write_bytes(edited)
+                with self.assertRaises(ToolError) as error:
+                    setup(self.root)
+                self.assertEqual(error.exception.affected_refs, [name])
+                self.assertIn(name, str(error.exception))
+                for resource, raw in originals.items():
+                    self.assertEqual((self.root / resource).read_bytes(), edited if resource == name else raw)
+                path.write_bytes(originals[name])
+
+        path = self.root / '.claude' / _SKILL
+        mode = audiobook_project.storage._path_mode
+        with patch.object(audiobook_project.storage, '_path_mode',
+                          side_effect=lambda candidate: stat.S_IFLNK if candidate == path else mode(candidate)):
+            with self.assertRaises(ToolError) as error:
+                setup(self.root)
+        self.assertEqual(error.exception.affected_refs, [path.relative_to(self.root).as_posix()])
+        for name, raw in originals.items():
+            self.assertEqual((self.root / name).read_bytes(), raw)
+
+    def test_setup_refuses_changed_skill_after_preflight(self):
+        self.old_audiobook_notebook()
+        skill = self.root / '.agents' / _SKILL
+        original_config = (self.root / '.novel').read_bytes()
+        config_change = audiobook_project._config_change
+
+        def edit_skill_after_preflight(*args, **kwargs):
+            skill.write_bytes(b'Concurrent writer edits')
+            return config_change(*args, **kwargs)
+
+        with patch.object(audiobook_project, '_config_change', side_effect=edit_skill_after_preflight):
+            with self.assertRaisesRegex(ToolError, 'changed before replacement') as error:
+                setup(self.root)
+        self.assertEqual(error.exception.affected_refs, ['.agents/' + _SKILL])
+        self.assertEqual(error.exception.data['changed_paths'], ['AGENTS.md', 'CLAUDE.md'])
+        self.assertEqual(skill.read_bytes(), b'Concurrent writer edits')
+        self.assertEqual((self.root / '.novel').read_bytes(), original_config)
 
     def test_mixed_notebook_with_deleted_integration_marker_never_defaults_host(self):
         initialize_notebook(self.root, host='both', skill_source='plugin')

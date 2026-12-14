@@ -118,20 +118,32 @@ def parser():
     setup_audio = audiobook_actions.add_parser('setup', help='Add audiobook guidance to an existing book')
     generate_audio = audiobook_actions.add_parser(
         'generate', help='Narrate selected saved chapters',
-        description='OpenAI receives the selected prose and may charge for AI-generated narration.')
+        description='Narrate from ready chapter scripts when available. '
+                    'OpenAI receives the selected prose and may charge for AI-generated narration.')
     from .audiobook_settings import VOICES
     configure_audio = audiobook_actions.add_parser('configure', help='Save selected narration defaults to .novel')
     for command in (generate_audio, configure_audio):
         command.add_argument('--voice', action=Once, metavar='VOICE',
                              help='Narrator voice (default: marin). Supported: ' + ', '.join(VOICES))
         command.add_argument('--direction', action=Once, help='Delivery notes for the narrator.')
-    for command in (setup_audio, generate_audio, configure_audio):
+    script = audiobook_actions.add_parser('script', help='Prepare and validate saved audiobook scripts locally')
+    script_actions = script.add_subparsers(dest='script_action', required=True)
+    script_source = script_actions.add_parser('source', help='Show exact prepared text and script locations')
+    script_check = script_actions.add_parser('check', help='Check spoken text, cast and attribution')
+    script_ready = script_actions.add_parser('mark-ready', help='Mark a validated chapter script ready')
+    script_check.add_argument('--sample', action=SwitchOnce, help='Check audiobook-scripts/sample.md')
+    for command in (script_source, script_check, script_ready):
+        command.add_argument('--chapter', required=True, action=Once, metavar='PATH',
+                             help='Book-relative manuscript Markdown path.')
+    for command in (setup_audio, generate_audio, configure_audio, script_source, script_check, script_ready):
         command.add_argument('--novel', required=True, action=Once)
         command.add_argument('--json', action=SwitchOnce)
         command.add_argument('--format', choices=('novel-notebook',), action=Once,
                              help='Select the verified notebook when a legacy directory is retained.')
     generate_audio.add_argument('--chapter', required=True, action='append', metavar='PATH',
                                 help='Book-relative manuscript Markdown path. Repeat for more chapters.')
+    generate_audio.add_argument('--manuscript-only', action=SwitchOnce,
+                                help='Narrate directly from the selected manuscript chapters.')
     debugging = commands.add_parser('debug', description='Explicit local session diagnostics and report export')
     actions = debugging.add_subparsers(dest='debug_action', required=True)
     for action in ('setup', 'preference', 'start', 'status', 'record', 'stop', 'export'):
@@ -357,15 +369,29 @@ def _dispatch(args):
             data = configure(args.novel, book_format=args.format, voice=args.voice, direction=args.direction)
             if not args.json:
                 print('Project narration defaults saved.')
+        elif args.audiobook_action == 'script':
+            from .audiobook_scripts import script_command
+            data = script_command(args.novel, args.chapter, book_format=args.format,
+                                  action=args.script_action, sample=getattr(args, 'sample', False))
+            if not args.json:
+                if args.script_action == 'source':
+                    print(json.dumps(data, ensure_ascii=False, indent=2))
+                else:
+                    print(f"{data['path']} is {data['status']}.")
+                    if data['pending_passages']:
+                        passages = ', '.join(map(str, data['pending_passages']))
+                        print(f'Pending attribution in passages {passages}.')
         else:
             from .audiobook import generate
             if not args.json:
                 print('OpenAI receives the selected prose and may charge for AI-generated narration.',
                       file=sys.stderr)
-            data = generate(args.novel, args.chapter, book_format=args.format, voice=args.voice, direction=args.direction)
+            data = generate(args.novel, args.chapter, book_format=args.format, voice=args.voice,
+                            direction=args.direction, manuscript_only=args.manuscript_only)
             if not args.json:
                 for item in data['files']:
                     print(item['path'])
+                    print(f"Rendered {item['chapter']} from {item['source']}.", file=sys.stderr)
         if args.json:
             print(json.dumps({'ok': True, 'data': data}, ensure_ascii=False, allow_nan=False))
         return 0

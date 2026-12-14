@@ -76,8 +76,8 @@ class RealtimeConnection:
 
 
 class AudiobookDependencyTests(unittest.TestCase):
-    def test_missing_dependencies_explain_how_to_install_extra(self):
-        from novel_creator.audiobook_audio import require_audio_dependencies
+    def test_missing_markdown_parser_explains_how_to_restore_base_dependencies(self):
+        from novel_creator.audiobook_audio import prepare_text
 
         real_import = builtins.__import__
 
@@ -88,9 +88,18 @@ class AudiobookDependencyTests(unittest.TestCase):
 
         with patch("builtins.__import__", side_effect=without_markdown):
             with self.assertRaises(ToolError) as caught:
-                require_audio_dependencies()
-        self.assertIn("novel-creator[audiobook]", str(caught.exception))
+                prepare_text("Chapter prose.")
+        self.assertIn("Markdown parser", str(caught.exception))
+        self.assertIn("Reinstall novel-creator", str(caught.exception))
+        self.assertNotIn("[audiobook]", str(caught.exception))
         self.assertNotIn("private path", str(caught.exception))
+
+    def test_missing_audio_library_explains_how_to_install_extra(self):
+        from novel_creator.audiobook_audio import require_audio_dependencies
+
+        with patch.dict("sys.modules", {"lameenc": None}):
+            with self.assertRaisesRegex(ToolError, r"novel-creator\[audiobook\]"):
+                require_audio_dependencies()
 
 
 @unittest.skipUnless(extras_available, "Install novel-creator[audiobook] for provider tests")
@@ -278,6 +287,79 @@ Hún hvíslaði `scene-abc` aftur.
         self.assertTrue(all(response["instructions"].startswith(_INSTRUCTIONS) and
                             "Pause after dialogue." in response["instructions"] for response in responses))
         self.assertEqual("".join(r["input"][0]["content"][0]["text"] for r in responses), chapter)
+
+    def test_script_uses_one_chapter_tail_across_voice_switches(self):
+        from novel_creator.audiobook_audio import SpeechPassage, write_script_mp3
+
+        first = RealtimeConnection(frequencies=[12, 15, 18])
+        second = RealtimeConnection(frequencies=[22])
+        third = RealtimeConnection(frequencies=[28])
+        connections = [first, second, third]
+        passages = [
+            SpeechPassage("The door slammed.", "marin", "Narrator delivery."),
+            SpeechPassage("She listened. " * 100, "marin", "More quietly."),
+            SpeechPassage("“Let me in,” he said.", "cedar", "Keep his words clipped."),
+            SpeechPassage("She backed away.", "marin", None),
+        ]
+        encoder = Mock()
+        encoder.encode.return_value = b"part"
+        encoder.flush.return_value = b"end"
+        output = io.BytesIO()
+        with (
+            patch("websockets.sync.client.connect", side_effect=connections) as connect,
+            patch("lameenc.Encoder", return_value=encoder) as make_encoder,
+        ):
+            write_script_mp3("demo-key", passages, output)
+
+        self.assertEqual(connect.call_count, 3)
+        self.assertEqual([conn.requests[0]["session"]["audio"]["output"]["voice"] for conn in connections],
+                         ["marin", "cedar", "marin"])
+        responses = [request["response"] for conn in connections for request in conn.requests[1:]]
+        pieces = [r["input"][0]["content"][0]["text"] for r in responses]
+        self.assertEqual([pieces[0], "".join(pieces[1:3]), *pieces[3:]], [part.text for part in passages])
+        directions = [r["instructions"] for r in responses]
+        for index, note in enumerate(("Narrator delivery.", "More quietly.", "More quietly.",
+                                     "Keep his words clipped.")):
+            self.assertIn(note, directions[index])
+            self.assertNotIn(note, pieces[index])
+        self.assertNotIn("Apply these notes", directions[-1])
+        make_encoder.assert_called_once()
+        self.assertEqual(encoder.method_calls, [
+            call.set_in_sample_rate(24000),
+            call.set_channels(1),
+            call.set_bit_rate(64),
+            call.set_quality(2),
+            *[call.encode(b"".join(
+                struct.pack("<h", round(10000 * math.sin(sample / frequency)))
+                for sample in range(4800)
+            )) for frequency in (12, 15, 18, 22, 28)],
+            call.encode(bytes(36000)),
+            call.flush(),
+        ])
+        self.assertEqual(output.getvalue(), b"part" * 6 + b"end")
+
+    def test_script_verifies_later_passage_before_encoding_it(self):
+        from novel_creator.audiobook_audio import SpeechPassage, write_script_mp3
+
+        first = RealtimeConnection()
+        second = RealtimeConnection(transcripts=["Private unwanted intro."] * 2)
+        encoder = Mock()
+        encoder.encode.return_value = b"part"
+        output = io.BytesIO()
+        with (
+            patch("websockets.sync.client.connect", side_effect=[first, second]),
+            patch("lameenc.Encoder", return_value=encoder),
+            self.assertRaisesRegex(ToolError, "Could not verify the narration opening") as caught,
+        ):
+            write_script_mp3("demo-key", [
+                SpeechPassage("First words.", "marin", None),
+                SpeechPassage("Next words.", "cedar", None),
+            ], output)
+        self.assertNotIn("Private unwanted intro", str(caught.exception))
+        self.assertEqual(len(second.requests), 3)
+        encoder.encode.assert_called_once()
+        encoder.flush.assert_not_called()
+        self.assertEqual(output.getvalue(), b"part")
 
     def test_unscripted_opening_is_discarded_and_retried(self):
         from novel_creator.audiobook_audio import write_mp3

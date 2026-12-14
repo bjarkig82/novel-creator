@@ -1,13 +1,14 @@
-"""Generate book-local audio from explicitly selected manuscript files."""
+"""Generate book-local audio for selected chapters, using ready scripts when available."""
 
 from dataclasses import dataclass
+from functools import partial
 import os
 from pathlib import PurePosixPath
 import stat
 import unicodedata
 import uuid
 
-from . import audiobook_audio, audiobook_project, audiobook_settings, project_config
+from . import audiobook_audio, audiobook_project, audiobook_scripts, audiobook_settings, project_config
 from .cli import ToolError
 
 
@@ -45,11 +46,10 @@ def _read_utf8(path, label):
         raise ToolError(5, f'Could not read {label}. Check its path and permissions.') from None
 
 
-def _settings(root, voice, direction):
+def _read_config(root):
     if audiobook_project.guard_path(root / '.gitignore').is_dir():
         raise ToolError(3, 'Audiobook ignore rules must use ordinary files.')
-    text = project_config.read_audiobook_config(root)
-    return project_config.openai_api_key(text), audiobook_settings.resolve(text, voice, direction)
+    return project_config.read_audiobook_config(root)
 
 
 def _chapter_path(reference):
@@ -95,7 +95,31 @@ def _select_chapters(root, references):
     return chapters
 
 
-def _publish_mp3(root, chapter, key, text, settings):
+def _resolve_passages(script, config, voice, direction):
+    narrator = script.cast['narrator']
+    narrator_voice, narrator_direction = audiobook_settings.resolve(
+        config,
+        voice if voice is not None else narrator.voice,
+        direction if direction is not None else narrator.direction,
+    )
+    passages = []
+    for passage in script.passages:
+        role = script.cast[passage.role_id]
+        if passage.role_id == 'narrator':
+            passage_voice = narrator_voice
+            notes = (narrator_direction, passage.cue)
+        elif role.voice is None:
+            passage_voice = narrator_voice
+            notes = (narrator_direction, role.direction, passage.cue)
+        else:
+            passage_voice = role.voice
+            notes = (role.direction, passage.cue)
+        delivery = '\n'.join(note for note in notes if note)
+        passages.append(audiobook_audio.SpeechPassage(passage.text, passage_voice, delivery or None))
+    return tuple(passages)
+
+
+def _publish_mp3(root, chapter, render):
     path = _output_path(root, chapter.destination)
     temporary = _output_path(root, chapter.temporary)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,7 +127,7 @@ def _publish_mp3(root, chapter, key, text, settings):
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0), 0o600)
     try:
         with os.fdopen(fd, 'wb') as stream:
-            audiobook_audio.write_mp3(key, text, stream, voice=settings[0], direction=settings[1])
+            render(stream)
             stream.flush()
             if stream.tell() == 0:
                 raise ToolError(5, 'OpenAI returned no narration audio.')
@@ -115,24 +139,39 @@ def _publish_mp3(root, chapter, key, text, settings):
     return str(path)
 
 
-def generate(novel, references, *, book_format=None, voice=None, direction=None):
+def generate(novel, references, *, book_format=None, voice=None, direction=None, manuscript_only=False):
     root = audiobook_project.book_root(novel, book_format)
     chapters = _select_chapters(root, references)
-    key, settings = _settings(root, voice, direction)
-    audiobook_audio.require_audio_dependencies()
+    config = _read_config(root)
+    key = project_config.openai_api_key(config)
     prepared = []
     for chapter in chapters:
         text = audiobook_audio.prepare_text(chapter.markdown)
-        if not text:
+        if not text.strip():
             raise ToolError(2, 'The selected chapter has no readable text to narrate.',
                             affected_refs=[chapter.source])
-        prepared.append((chapter, text))
+        try:
+            script = None if manuscript_only else audiobook_scripts.load_script(root, chapter.source, text)
+        except ToolError as error:
+            raise ToolError(error.code, f'{chapter.source} — {error} '
+                            'Use --manuscript-only to narrate directly from the manuscript.',
+                            affected_refs=[chapter.source]) from None
+        if script is None:
+            chapter_voice, chapter_direction = audiobook_settings.resolve(config, voice, direction)
+            render = partial(audiobook_audio.write_mp3, key, text, voice=chapter_voice, direction=chapter_direction)
+            source = 'manuscript'
+        else:
+            passages = _resolve_passages(script, config, voice, direction)
+            render = partial(audiobook_audio.write_script_mp3, key, passages)
+            source = 'script'
+        prepared.append((chapter, render, source))
+    audiobook_audio.require_audio_dependencies()
 
     files = []
-    for chapter, text in prepared:
+    for chapter, render, source in prepared:
         details = {'files': files, 'failed_chapter': chapter.source, 'ai_generated': True}
         try:
-            path = _publish_mp3(root, chapter, key, text, settings)
+            path = _publish_mp3(root, chapter, render)
         except ToolError as error:
             raise ToolError(error.code, str(error), affected_refs=[chapter.source], data=details) from None
         except KeyboardInterrupt:
@@ -141,5 +180,5 @@ def generate(novel, references, *, book_format=None, voice=None, direction=None)
         except OSError:
             raise ToolError(5, 'Could not write the chapter MP3. Check the output path and permissions.',
                             affected_refs=[chapter.source], data=details) from None
-        files.append({'chapter': chapter.source, 'path': path})
+        files.append({'chapter': chapter.source, 'path': path, 'source': source})
     return {'files': files, 'ai_generated': True}
