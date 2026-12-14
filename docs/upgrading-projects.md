@@ -7,12 +7,14 @@ Do not initialize over an existing novel or convert formats to obtain a skill.
 
 ## Audiobook scripts
 
-Install a build that contains the script workflow in a Python environment
-outside the book. The published 0.10.10 release predates this feature. From the
-development checkout, use `python -m pip install -e .` for script preparation
-and checks, or `python -m pip install -e '.[audiobook]'` if you also generate
-MP3s. Once the feature is published, use the version pinned in its release
-notes and include `[audiobook]` for MP3 generation.
+Install Novel Creator 0.10.11 in a Python environment outside the book. Use
+the base installation for script preparation and the audiobook extra for
+MP3 generation.
+
+```text
+python -m pip install --upgrade novel-creator==0.10.11
+python -m pip install --upgrade "novel-creator[audiobook]==0.10.11"
+```
 
 **New legacy novel or Markdown notebook.** Initialize normally from the new
 environment. A legacy book or project-managed notebook receives the updated
@@ -34,8 +36,7 @@ the reported path and reconcile it before retrying. For a plugin-managed
 notebook, update or enable the matching plugin as well. The plugin supplies
 the skill in that layout.
 
-**Existing legacy novel.** Update the pinned book framework to the published
-version containing audiobook scripts when it becomes available. The pinned
+**Existing legacy novel.** Update the pinned book framework to 0.10.11. The pinned
 release updater verifies the installed resources against their published
 source, then prepares a reviewable update. Installing a development build in
 the external environment already enables its script commands, but the local
@@ -43,12 +44,12 @@ legacy skill stays pinned until a compatible published update can be applied.
 Before previewing, review and commit intended pending audiobook setup edits
 to `AGENTS.md` and `.gitignore`. The updater rejects outstanding staged or
 unstaged edits to affected shared resources.
-Use that published version as `VERSION`, the external interpreter as
-`CONTROLLER`, and the book interpreter as `RUNTIME`.
+Use the external interpreter as `CONTROLLER` and the book interpreter as
+`RUNTIME`.
 
 ```text
-CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version VERSION --json
-CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version VERSION --expected-head REVIEWED_HEAD --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --python RUNTIME --version 0.10.11 --json
+CONTROLLER -I -B -m novel_creator update --novel BOOK --apply --preview PREVIEW_ID --version 0.10.11 --expected-head REVIEWED_HEAD --json
 novel-creator audiobook setup --novel BOOK --json
 ```
 

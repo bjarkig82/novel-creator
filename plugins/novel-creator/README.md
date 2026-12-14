@@ -1,13 +1,13 @@
 # Novel Creator plugin
 
 Create independent story notebooks and use focused writing methods in Codex or
-Claude Code. The 0.10.11 candidate includes the `novel-audiobook` skill for
+Claude Code. Novel Creator 0.10.11 includes the `novel-audiobook` skill for
 casting, sample scenes, editable chapter scripts, and MP3 generation with the
 matching CLI. The permanent plugin name is `novel-creator` in
 `novel-creator-marketplace`.
 
-The 0.10.11 candidate is unpublished. The latest published plugin source is
-the annotated `v0.10.10` tag.
+The 0.10.11 CLI is published on PyPI. Use the annotated `v0.10.11` tag for the
+matching plugin source.
 [0.10.11 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.11.md) ·
 [Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#audiobook-scripts)
 

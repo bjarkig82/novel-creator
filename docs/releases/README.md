@@ -4,7 +4,7 @@ Read the notes for each version to understand its changes, compatibility and
 upgrade considerations. Candidate notes describe planned changes and do not
 establish that the package is available on PyPI.
 
-- [0.10.11](0.10.11.md) — **unpublished candidate**. Editable audiobook scripts, consistent casting, and automatic script selection for MP3 generation.
+- [0.10.11](0.10.11.md) — **published 2026-12-14**. Editable audiobook scripts, consistent casting, and automatic script selection for MP3 generation.
 - [0.10.10](0.10.10.md) — **published 2026-12-10**. More natural chapter MP3 endings and verified chapter narration openings.
 - [0.10.9](0.10.9.md) — **published 2026-12-01**. Configurable chapter narration, migrated notebooks, and verified timeline recaps and guide updates.
 - [0.10.8](0.10.8.md) — **published 2026-11-30**. Chapter audiobooks and private project settings for automatic debugging.
