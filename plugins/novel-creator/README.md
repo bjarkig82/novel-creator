@@ -1,14 +1,15 @@
 # Novel Creator plugin
 
 Create independent story notebooks and use focused writing methods in Codex or
-Claude Code. The 0.10.10 plugin includes 17 writing entries, a setup entry
-for new format-1 notebooks, and `novel-audiobook` for choosing narration
-settings with the matching 0.10.10 CLI.
-The permanent plugin name is `novel-creator` in `novel-creator-marketplace`.
+Claude Code. The 0.10.11 candidate includes the `novel-audiobook` skill for
+casting, sample scenes, editable chapter scripts, and MP3 generation with the
+matching CLI. The permanent plugin name is `novel-creator` in
+`novel-creator-marketplace`.
 
-The current published plugin is available from the verified annotated `v0.10.10` source tag; the matching CLI is available on PyPI.
-[0.10.10 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.10.md) ·
-[Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#upgrade-to-01010)
+The 0.10.11 candidate is unpublished. The latest published plugin source is
+the annotated `v0.10.10` tag.
+[0.10.11 release notes](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.11.md) ·
+[Project upgrade steps](https://github.com/bjarkig82/novel-creator/blob/main/docs/upgrading-projects.md#audiobook-scripts)
 
 Historical version 0.9.0 was verified published on PyPI, 2026-11-12. Its
 [GitHub release](https://github.com/bjarkig82/novel-creator/releases/tag/v0.9.0)
