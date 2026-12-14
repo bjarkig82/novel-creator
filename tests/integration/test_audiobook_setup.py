@@ -23,6 +23,11 @@ _PREVIOUS = Path(__file__).resolve().parents[1] / 'fixtures/audiobook-0.10.10'
 _SKILL = 'skills/novel-audiobook/SKILL.md'
 
 
+def published_resource(name):
+    # Git can check out Markdown fixtures with CRLF on Windows.
+    return (_PREVIOUS / name).read_bytes().replace(b'\r\n', b'\n')
+
+
 def routing(raw):
     start = raw.index(_START)
     end = raw.index(_END, start) + len(_END)
@@ -205,7 +210,7 @@ class AudiobookSetup(unittest.TestCase):
                     setup(root)
 
     def test_legacy_preview_recognizes_published_and_appended_routing(self):
-        old = (_PREVIOUS / 'routing.md').read_bytes()
+        old = published_resource('routing.md')
         new = audiobook_project._routing()
         self.assertNotEqual(old, new)
         default = b'Generated book instructions.\n'
@@ -220,7 +225,7 @@ class AudiobookSetup(unittest.TestCase):
     def old_audiobook_notebook(self):
         initialize_notebook(self.root, host='both')
         # Preserve writer bytes around the exact published 0.10.10 block.
-        previous = routing((_PREVIOUS / 'routing.md').read_bytes())
+        previous = routing(published_resource('routing.md'))
         for name in ('AGENTS.md', 'CLAUDE.md'):
             path = self.root / name
             raw = path.read_bytes()
@@ -230,7 +235,7 @@ class AudiobookSetup(unittest.TestCase):
         for host in ('.agents', '.claude'):
             path = self.root / host / _SKILL
             current[path] = path.read_bytes()
-            path.write_bytes((_PREVIOUS / 'novel-audiobook.skill.md').read_bytes().replace(b'\n', b'\r\n'))
+            path.write_bytes(published_resource('novel-audiobook.skill.md').replace(b'\n', b'\r\n'))
         self.git('add', '--', 'AGENTS.md', 'CLAUDE.md', '.agents', '.claude')
         self.git('commit', '-qm', 'Published audiobook resources with writer instructions')
         return current
