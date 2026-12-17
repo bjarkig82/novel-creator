@@ -152,8 +152,11 @@ def _plan(target):
         source = 'project'
         # The integration marker added below closes `notebook update`, the only
         # tool that installs missing focused methods in an original-layout book.
+        # Its AGENTS.md routing/section append, which any customized AGENTS.md
+        # triggers, does not block: only pending skill or workflow work does.
         try:
-            pending = update(root)['data']['changes']  # preview mode is read-only
+            pending = [change for change in update(root)['data']['changes']  # read-only preview
+                       if change['path'] != 'AGENTS.md']
         except ToolError:
             pending = []  # e.g. customized instructions; add-host checks its own inputs
         if pending:

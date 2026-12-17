@@ -120,9 +120,11 @@ carry-over, refusals, stale preview, the partial-apply resume, and the follow-on
   target files. Native `both` books are complete by construction, and a partial
   apply never writes the marker, so a `both` marker only follows a finished
   conversion.
-- An original-layout book whose focused `notebook update` preview still lists
-  changes is refused. Adding the marker would close that updater, the only tool
-  that installs missing focused methods, so the writer runs and checkpoints
-  `notebook update` first and then previews add-host again. Books that the
-  updater itself refuses (for example customized instructions) are not blocked
-  by this check.
+- An original-layout book with pending notebook update work on skills or
+  workflows (a focused `notebook update` preview change to any path other than
+  `AGENTS.md`) is refused. Adding the marker would close that updater, the only
+  tool that installs missing focused methods, so the writer runs and checkpoints
+  `notebook update` first and then previews add-host again. A pending change
+  limited to the `AGENTS.md` routing/section append, which any customized
+  `AGENTS.md` triggers, does not block. Books that the updater itself refuses
+  (for example customized instructions) are not blocked by this check.

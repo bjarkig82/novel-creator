@@ -196,6 +196,25 @@ class NotebookAddHost(unittest.TestCase):
         self.assertIn('notebook update', str(error))
         self.assertIn('--path', str(error))
 
+    def test_customized_instructions_append_does_not_block(self):
+        book = self.book('custom-section', host='codex')
+        section = '\n## Writer directions\nKeep Þóra\'s voice in both hosts.\n'
+        with (book / 'AGENTS.md').open('a', encoding='utf-8') as stream:
+            stream.write(section)
+        self.commit(book)
+        # The focused updater only proposes its AGENTS.md routing append here.
+        from novel_creator.notebook import update
+        self.assertEqual(update(book)['data']['changes'], [{'path': 'AGENTS.md', 'action': 'append'}])
+        agents = (book / 'AGENTS.md').read_bytes()
+        review = add_host(book)['data']
+        self.assertFalse(review['already_current'])
+        applied = add_host(book, apply=True, preview_id=review['preview_id'],
+                           expected_head=review['reviewed_head'])['data']
+        self.assertTrue(applied['applied'])
+        self.assertIn(section.strip(), (book / 'CLAUDE.md').read_text(encoding='utf-8'))
+        self.assertEqual((book / 'AGENTS.md').read_bytes(), agents)
+        self.assertEqual(json.loads((book / MARKER).read_text(encoding='utf-8'))['host'], 'both')
+
     def test_partly_both_rendered_workflow_is_refused(self):
         for relative, single, both in (
                 ('.novel-notebook/workflows/help.md', '`$novel-clarify`',
