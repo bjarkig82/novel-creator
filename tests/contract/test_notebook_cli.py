@@ -73,3 +73,48 @@ class NotebookCLI(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(json.loads(out)['ok'])
         create.assert_not_called()
+
+
+class NotebookAddHostCLI(unittest.TestCase):
+    call = NotebookCLI.call
+
+    DATA = {'ready': True, 'novel_path': 'Story', 'applied': False,
+            'reviewed_head': 'abc123', 'preview_id': 'pid1',
+            'changes': [{'path': 'CLAUDE.md', 'action': 'create'}],
+            'next_action': 'Review, then apply.'}
+
+    def test_add_host_dispatch(self):
+        with patch('novel_creator.notebook_host.add_host',
+                   return_value={'ok': True, 'data': dict(self.DATA)}) as add:
+            code, out, _ = self.call('notebook', 'add-host', 'claude', '--path', 'Story', '--json')
+            self.assertEqual(code, 0)
+            self.assertTrue(json.loads(out)['ok'])
+            self.assertEqual(add.call_args.args, ('Story',))
+            self.assertEqual(add.call_args.kwargs, {
+                'host': 'claude', 'apply': False, 'preview_id': None, 'expected_head': None})
+            code, _, _ = self.call('notebook', 'add-host', 'claude', '--path', 'Story', '--apply',
+                                   '--preview', 'pid1', '--expected-head', 'abc123', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(add.call_args.kwargs, {
+            'host': 'claude', 'apply': True, 'preview_id': 'pid1', 'expected_head': 'abc123'})
+
+    def test_add_host_rejects_other_hosts_and_repeats(self):
+        for args in (('codex', '--path', 'S'), ('claude', '--path', 'S', '--path', 'T'),
+                     ('claude', '--path', 'S', '--json', '--json'), ('claude', '--path', ''),
+                     ('claude',)):
+            with self.subTest(args=args), patch('novel_creator.notebook_host.add_host') as add:
+                code, out, _ = self.call('notebook', 'add-host', *args, '--json')
+                self.assertEqual(code, 2)
+                self.assertFalse(json.loads(out)['ok'])
+                add.assert_not_called()
+
+    def test_add_host_human_output(self):
+        for applied, first in ((False, 'Add-host preview: Story'),
+                               (True, 'Claude Code host added: Story')):
+            data = dict(self.DATA, applied=applied)
+            with self.subTest(applied=applied), patch('novel_creator.notebook_host.add_host',
+                                                      return_value={'ok': True, 'data': data}):
+                code, out, _ = self.call('notebook', 'add-host', 'claude', '--path', 'Story')
+            self.assertEqual(code, 0)
+            self.assertEqual(out.splitlines(), [first, 'Reviewed HEAD: abc123', 'Preview ID: pid1',
+                                                'create: CLAUDE.md', 'Review, then apply.'])

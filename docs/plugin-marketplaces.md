@@ -34,10 +34,13 @@ not establish 0.9.0 or 0.10.1 host inventory. Native Codex/Claude Code conversat
 discovery/reload and specialist interaction remain unverified; CLI installation
 and file checks do not establish them.
 
-The plugin creates new independent Markdown notebooks. Existing notebook
-adoption, a legacy-format host port, macOS, MCP and public-directory submission
-are deferred. Existing stories continue through their installed standalone
-instructions and [supported update paths](upgrading-projects.md).
+The plugin creates new independent Markdown notebooks. An existing Codex
+notebook can add Claude Code with the unreleased
+[`notebook add-host` command](upgrading-projects.md#adding-claude-code-to-an-existing-notebook-unreleased);
+a legacy-format host port, switching project skills to plugin skills, macOS, MCP
+and public-directory submission are deferred. Existing stories continue through
+their installed standalone instructions and
+[supported update paths](upgrading-projects.md).
 
 ## Install the plugin
 

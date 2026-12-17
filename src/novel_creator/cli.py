@@ -204,6 +204,13 @@ an executable file-based JSON recipe; never interpolate story text into a shell.
         notebook_update.add_argument('--preview', action=Once)
         notebook_update.add_argument('--expected-head', action=Once)
         notebook_update.add_argument('--json', action=SwitchOnce)
+        notebook_add_host = notebook_actions.add_parser('add-host', description='Preview or explicitly add another agent host to an existing story notebook')
+        notebook_add_host.add_argument('host', choices=('claude',))
+        notebook_add_host.add_argument('--path', required=True, action=Once)
+        notebook_add_host.add_argument('--apply', action=SwitchOnce)
+        notebook_add_host.add_argument('--preview', action=Once)
+        notebook_add_host.add_argument('--expected-head', action=Once)
+        notebook_add_host.add_argument('--json', action=SwitchOnce)
     update = commands.add_parser('update', description='Explicit published-release preview or local update status')
     update.add_argument('update_action', nargs='?', choices=('status', 'recover'))
     update.add_argument('--novel', required=True, action=Once)
@@ -423,6 +430,23 @@ def _dispatch(args):
         else:
             data = result['data']
             print(('Notebook methods installed: ' if data['applied'] else 'Notebook update preview: ') + data['novel_path'])
+            print('Reviewed HEAD: ' + data['reviewed_head'])
+            print('Preview ID: ' + data['preview_id'])
+            for change in data['changes']:
+                print(change['action'] + ': ' + change['path'])
+            print(data['next_action'])
+        return 0
+    if args.command == 'notebook' and args.notebook_action == 'add-host':
+        from .notebook_host import add_host
+        if not args.path:
+            raise ToolError(2, 'Notebook add-host requires a nonempty --path')
+        result = add_host(args.path, host=args.host, apply=bool(args.apply),
+                          preview_id=args.preview, expected_head=args.expected_head)
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        else:
+            data = result['data']
+            print(('Claude Code host added: ' if data['applied'] else 'Add-host preview: ') + data['novel_path'])
             print('Reviewed HEAD: ' + data['reviewed_head'])
             print('Preview ID: ' + data['preview_id'])
             for change in data['changes']:

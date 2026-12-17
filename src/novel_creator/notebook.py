@@ -74,14 +74,31 @@ def _instructions(codex, host, skill_source):
         text += ('\nSkills come from the enabled `novel-creator` plugin, not this notebook. '
                  'Check actual host skill availability before claiming an invocation is available. '
                  'Do not install duplicate project skill copies.\n')
-    elif host == 'claude':
-        text = text.replace('.agents/skills/', '.claude/skills/')
     if host == 'claude':
-        text = text.replace('`.codex/agents/`', '`.claude/agents/`')
-        for name in _AGENTS:
-            text = text.replace(name, name.replace('_', '-'))
-        text += files('novel_creator.claude').joinpath('notebook', 'CLAUDE.fragment.md').read_text(encoding='utf-8')
+        return _claude_instructions(text, skill_source)
     return _host_text(text, host, skill_source).encode('utf-8')
+
+
+def _claude_instructions(text, skill_source):
+    """Apply the Claude delta to Codex-rendered instruction text."""
+    if skill_source == 'project':
+        text = text.replace('.agents/skills/', '.claude/skills/')
+    text = text.replace('`.codex/agents/`', '`.claude/agents/`')
+    for name in _AGENTS:
+        text = text.replace(name, name.replace('_', '-'))
+    text += files('novel_creator.claude').joinpath('notebook', 'CLAUDE.fragment.md').read_text(encoding='utf-8')
+    return _host_text(text, 'claude', skill_source).encode('utf-8')
+
+
+def _claude_agent(toml_raw, agent, skill_source):
+    """Return the Claude agent path and markdown for a Codex agent definition."""
+    definition = tomllib.loads(toml_raw.decode('utf-8'))
+    name = agent.replace('_', '-')
+    # JSON strings are valid YAML scalars; no optional YAML dependency.
+    markdown = ('---\nname: ' + name + '\ndescription: ' +
+                json.dumps(definition['description'], ensure_ascii=False) +
+                '\n---\n\n' + _host_text(definition['developer_instructions'], 'claude', skill_source))
+    return f'.claude/agents/{name}.md', markdown.encode('utf-8')
 
 
 def initialize(target, *, title=None, language='en', host='codex', skill_source='project'):
@@ -148,13 +165,8 @@ def initialize(target, *, title=None, language='en', host='codex', skill_source=
             if selected == 'codex':
                 planned[f'.codex/agents/{agent}.toml'] = raw
             else:
-                definition = tomllib.loads(raw.decode('utf-8'))
-                name = agent.replace('_', '-')
-                # JSON strings are valid YAML scalars; no optional YAML dependency.
-                markdown = ('---\nname: ' + name + '\ndescription: ' +
-                            json.dumps(definition['description'], ensure_ascii=False) +
-                            '\n---\n\n' + _host_text(definition['developer_instructions'], selected, skill_source))
-                planned[f'.claude/agents/{name}.md'] = markdown.encode('utf-8')
+                relative, markdown = _claude_agent(raw, agent, skill_source)
+                planned[relative] = markdown
     if not default_layout:
         planned[_INTEGRATION] = (json.dumps({'version': 1, 'host': host,
                                             'skill_source': skill_source}, indent=2) + '\n').encode('utf-8')

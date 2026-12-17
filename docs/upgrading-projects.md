@@ -847,6 +847,79 @@ replacements; preserve them and rerun preview to finish remaining changes.
 Inspect any partially written conflicting file rather than removing ownership
 checks. Do not claim a partial installation is ready.
 
+## Adding Claude Code to an existing notebook (unreleased)
+
+Status: unreleased. This command is in source after 0.10.3 and is available from
+the next published package version; the published 0.10.3 does not include it.
+
+It lets an existing Codex notebook also work in Claude Code. Supported starting
+layouts are original Codex notebooks (no `.novel-notebook/integration.json`) and
+Codex plugin notebooks. A notebook already set up for both hosts is reported as
+already current. Claude-only notebooks and legacy `.novel-creator` novels are
+refused. Use the external configured runtime, the same Python environment used for
+`notebook update`; a pinned legacy launcher does not offer notebook commands.
+Run `novel-creator notebook add-host --help` to confirm the command is installed.
+
+Preview first (add `--json` for JSON output):
+
+```text
+novel-creator notebook add-host claude --path "/path/to/My Novel"
+```
+
+Review the listed paths, then apply the returned preview ID and HEAD:
+
+```text
+novel-creator notebook add-host claude --path "/path/to/My Novel" --apply --preview PREVIEW_ID --expected-head REVIEWED_HEAD
+```
+
+The command adds `CLAUDE.md`, `.claude/agents/novel-*.md` for each of the six
+standard Novel Creator roles found in `.codex/agents/` (custom role files are not
+converted) and, for project-skill books only, `.claude/skills/novel-*/SKILL.md`
+(plugin books use the Claude Code plugin instead). It re-renders
+`.novel-notebook/workflows/*.md` so they name both hosts and writes
+`.novel-notebook/integration.json` with host `both` last. Everything is derived
+from the book's own installed Codex files, except that the Claude instruction
+fragment (`CLAUDE.fragment.md`) appended to `CLAUDE.md` and the host-rendering
+rules come from the installed package. Customizations therefore carry over and
+the book stays on its pinned version; there is no resource upgrade.
+
+It never changes story notes, manuscripts, `AGENTS.md`, `.agents/skills`,
+`.codex/agents`, Git history, staging or the index, and it never commits.
+Unrelated `.claude/` files such as settings are untouched; orphan
+`.claude/skills/novel-*` or `.claude/agents/novel-*` files with no Codex source
+are left as they are.
+
+Application is refused before writing for an existing different `CLAUDE.md` or
+Claude novel skill/agent, invalid markers, symlinks, junctions or hard links,
+nested paths, a workflow with unrecognized custom host rendering, unparseable
+role files, a missing `.agents/skills/novel-outline` that `CLAUDE.md` would
+link to, or an original-layout book whose focused `notebook update` still has
+pending changes. A stale preview (changed HEAD or files) must be re-previewed.
+If apply is interrupted it reports what was written (exit code 5); take a fresh
+preview and apply it to finish. The marker changes only at the end, so a partial
+result is not a converted book.
+
+After applying, review the changes and checkpoint the exact paths with the usual
+scoped Git workflow, preserving unrelated staging.
+
+Reload in Claude Code: open the notebook folder in Claude Code so it reads
+`CLAUDE.md`, `.claude/skills` and `.claude/agents`; restart or reload an already
+open session. For a plugin-skill book, also enable the matching `novel-creator`
+Claude Code plugin. Reload in Codex as described [below](#reload-in-codex).
+
+Limits:
+
+- After conversion the book carries a `both` marker, so the older focused
+  `notebook update` refuses it. Add-host therefore refuses an original-layout
+  book while that update has pending changes: run
+  `novel-creator notebook update --path <notebook path>`, review and apply it,
+  checkpoint, then preview add-host again.
+- `debug setup`, side-character retrofit and issue setup read the marker.
+- Switching project skills to plugin skills, adding Codex to a Claude-only book
+  and a Claude port of legacy novels remain unsupported.
+- Native Claude Code discovery of the added skills and agents is unverified;
+  structural checks do not establish it.
+
 ## Reload in Codex
 
 After verified completion, inspect the actual `.agents/skills/novel-clarify/SKILL.md`
