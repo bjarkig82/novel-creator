@@ -19,7 +19,9 @@ try:
     from tests.verify_plugin_install import bootstrap, require, run, snapshot, temporary_environment, write_report
     from tests.verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
                                                check_private_config, check_target_inventory)
+    from tests.add_host_upgrade_checks import verify_add_host_upgrade
 except ModuleNotFoundError:
+    from add_host_upgrade_checks import verify_add_host_upgrade
     from verify_previous_release import (DEBUG_GUIDES, DEBUG_ROUTE, adds_private_config,
                                          check_private_config, check_target_inventory)
     from verify_plugin_install import bootstrap, require, run, snapshot, temporary_environment, write_report
@@ -37,6 +39,8 @@ PUBLIC_WHEELS = {
                '097e9d093424a04fdf0d50fcfbc47c3ed7fd0e6d4d081167b3a78cda497ce4d6'),
     '0.9.0': ('novel_creator-0.9.0-py3-none-any.whl',
               '59050772544faa3056fa173f06c7c410e5f07e352fdad38d41bf88185e86667f'),
+    '0.10.11': ('novel_creator-0.10.11-py3-none-any.whl',
+                '9a507904e2ad14246968535b82b47df614342807f5e6b955a78f2dcf246ffcd9'),
     '0.10.8': ('novel_creator-0.10.8-py3-none-any.whl',
                '35d144c8f196fd90e60917cc7557cd6e3e41f0dad113385dc88627b402c219e3'),
     '0.10.4': ('novel_creator-0.10.4-py3-none-any.whl',
@@ -168,6 +172,19 @@ def verify(*, plugin, wheel, previous=None, source_version=PREVIOUS_VERSION, sdi
         python = runtime['runtime_python']
         old_product, old_cli = install_previous(python, scratch, env,
                                                version=source_version, supplied=previous)
+        if source_version == '0.10.11':
+            # 0.11.0 changes no notebook resource; add-host is the new explicit path.
+            source = previous_wheel(scratch, previous or (scratch / PUBLIC_WHEELS[source_version][0]),
+                                    version=source_version)
+            return {'ok': True, 'source_sha256': PUBLIC_WHEELS[source_version][1],
+                    'verified_product_files': runtime['verified_product_files'],
+                    'candidate_artifact': 'sdist' if sdist else 'wheel',
+                    'candidate_artifact_sha256': hashlib.sha256((sdist or wheel).read_bytes()).hexdigest(),
+                    'candidate_wheel_sha256': hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                    'notebooks': verify_add_host_upgrade(python, old_product, old_cli, scratch, env,
+                                                         source_version=source_version),
+                    'legacy': verify_debug_legacy(python, source, wheel, scratch, env, runtime['version'],
+                                                  source_version=source_version)}
         if source_version == '0.10.1':
             source = previous_wheel(scratch, previous or (scratch / PUBLIC_WHEELS[source_version][0]),
                                     version=source_version)
@@ -545,7 +562,7 @@ def checked_book(*args, **kwargs):
    assert entry.is_file()
    for link in re.findall(r'\]\(([^)#]+)(?:#[^)]*)?\)', entry.read_text(encoding='utf-8')):
     assert (entry.parent / link).is_file()
-  if sys.argv[6] == '0.10.8':
+  if sys.argv[6] in ('0.10.8', '0.10.11'):
    skill = book.root / '.agents/skills/novel-audiobook/SKILL.md'
    assert skill.is_file() and b'audiobook configure' in skill.read_bytes()
    from novel_creator.audiobook_project import setup
@@ -555,10 +572,10 @@ def checked_book(*args, **kwargs):
   if sys.argv[6] in ('0.10.1', '0.10.2'):
    from tests.feature_upgrade_checks import check_legacy_features
    check_legacy_features(book.root)
-  if sys.argv[6] in ('0.10.3', '0.10.4'):
+  if sys.argv[6] in ('0.10.3', '0.10.4', '0.10.11'):
    from tests.feature_upgrade_checks import check_legacy_continuity, check_legacy_retro_refresh
    check_legacy_continuity(book.root)
-   if sys.argv[6] == '0.10.4':
+   if sys.argv[6] in ('0.10.4', '0.10.11'):
     check_legacy_retro_refresh(book.root)
   started = book.launch('debug','start','--novel',book.root,'--json')
   assert started.returncode == 0, started.stderr
@@ -569,7 +586,7 @@ def checked_book(*args, **kwargs):
   assert exported.returncode == 0, exported.stderr
   result = json.loads(exported.stdout)['data']
   assert Path(result['output']).is_file() and not result['partial']
-  if sys.argv[6] == '0.10.2':
+  if sys.argv[6] in ('0.10.2', '0.10.11'):
    from importlib.resources import files
    import zipfile
    for name in ('entry.md','clarify.md','brainstorm.md','debugging.md','retrospective.md'):
@@ -783,6 +800,7 @@ def main():
     parser.add_argument('--previous-0103-wheel', type=Path, help='Local hash-verified public 0.10.3 wheel')
     parser.add_argument('--previous-0104-wheel', type=Path, help='Local hash-verified public 0.10.4 wheel')
     parser.add_argument('--previous-0108-wheel', type=Path, help='Local hash-verified public 0.10.8 wheel')
+    parser.add_argument('--previous-01011-wheel', type=Path, help='Local hash-verified public 0.10.11 wheel')
     parser.add_argument('--sdist', type=Path, help='Also test installation from the exact candidate sdist')
     parser.add_argument('--report', type=Path, required=True, help='Success JSON report destination')
     args = parser.parse_args()
@@ -791,7 +809,7 @@ def main():
                                      ('0.9.0', args.previous_090_wheel), ('0.10.0', args.previous_0100_wheel),
                                      ('0.10.1', args.previous_0101_wheel), ('0.10.2', args.previous_0102_wheel),
                                      ('0.10.3', args.previous_0103_wheel), ('0.10.4', args.previous_0104_wheel),
-                                     ('0.10.8', args.previous_0108_wheel)):
+                                     ('0.10.8', args.previous_0108_wheel), ('0.10.11', args.previous_01011_wheel)):
         for sdist in ((None, args.sdist.resolve()) if args.sdist else (None,)):
             reports.append(verify(plugin=args.plugin.resolve(), wheel=args.wheel.resolve(),
                                   previous=previous, source_version=source_version, sdist=sdist))

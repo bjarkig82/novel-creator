@@ -7,7 +7,10 @@ The matching Python package is available on PyPI. [Release notes](releases/0.10.
 The 0.10.9 plugin has nineteen entries. Alongside setup and the seventeen
 writing entries, `novel-audiobook` helps choose and save narration defaults
 when used with the matching 0.10.9 CLI.
-The bootstrap requests the exact installed plugin manifest version from PyPI; `--wheel` remains available
+The bootstrap requests the exact installed plugin manifest version from PyPI. The
+in-repo 0.11.0 candidate plugin therefore requests 0.11.0, which is installable
+only after publication; until then use the published tagged plugin or `--wheel`
+with a local candidate wheel. `--wheel` remains available
 for explicit matching local-artifact validation. Existing plugin books need the
 [explicit resource updates](upgrading-projects.md) after updating/enabling the
 matching plugin. Cached plugin or Python upgrades alone leave snapshots pinned.
@@ -35,8 +38,8 @@ discovery/reload and specialist interaction remain unverified; CLI installation
 and file checks do not establish them.
 
 The plugin creates new independent Markdown notebooks. An existing Codex
-notebook can add Claude Code with the unreleased
-[`notebook add-host` command](upgrading-projects.md#adding-claude-code-to-an-existing-notebook-unreleased);
+notebook can add Claude Code with the 0.11.0 candidate (unpublished)
+[`notebook add-host` command](upgrading-projects.md#adding-claude-code-to-an-existing-notebook-0110-candidate);
 a legacy-format host port, switching project skills to plugin skills, macOS, MCP
 and public-directory submission are deferred. Existing stories continue through
 their installed standalone instructions and

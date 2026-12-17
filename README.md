@@ -100,6 +100,7 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
+- [0.11.0 Claude Code for existing notebooks candidate](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.11.0.md) (unpublished)
 - [Novel Creator 0.10.11 on PyPI](https://pypi.org/project/novel-creator/0.10.11/)
 - [0.10.11 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.10.11.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)

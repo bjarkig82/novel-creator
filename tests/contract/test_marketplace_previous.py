@@ -1,4 +1,5 @@
 """Release CI keeps both frozen notebook sources and installed artifact paths."""
+import hashlib
 from pathlib import Path
 import sys
 import tempfile
@@ -44,7 +45,11 @@ class MarketplacePreviousTests(unittest.TestCase):
                 features.check_legacy_routing(root)
 
     def test_both_public_sources_fail_closed_on_a_corrupt_local_wheel(self):
-        self.assertEqual(set(previous.PUBLIC_WHEELS), {'0.7.2', '0.8.0', '0.9.0', '0.10.0', '0.10.1', '0.10.2', '0.10.3', '0.10.4', '0.10.8'})
+        self.assertEqual(set(previous.PUBLIC_WHEELS), {'0.7.2', '0.8.0', '0.9.0', '0.10.0', '0.10.1', '0.10.2', '0.10.3',
+                                                       '0.10.4', '0.10.8', '0.10.11'})
+        self.assertEqual(previous.PUBLIC_WHEELS['0.10.11'],
+                         ('novel_creator-0.10.11-py3-none-any.whl',
+                          '9a507904e2ad14246968535b82b47df614342807f5e6b955a78f2dcf246ffcd9'))
         self.assertEqual(previous.PUBLIC_WHEELS['0.10.8'][1],
                          '35d144c8f196fd90e60917cc7557cd6e3e41f0dad113385dc88627b402c219e3')
         self.assertEqual(previous.PUBLIC_WHEELS['0.10.4'][1],
@@ -75,8 +80,9 @@ class MarketplacePreviousTests(unittest.TestCase):
                           ('0.9.0', False), ('0.9.0', True), ('0.10.0', False), ('0.10.0', True),
                           ('0.10.1', False), ('0.10.1', True), ('0.10.2', False), ('0.10.2', True),
                           ('0.10.3', False), ('0.10.3', True),
-                          ('0.10.4', False), ('0.10.4', True), ('0.10.8', False), ('0.10.8', True)])
-        self.assertEqual(len(report.call_args.args[1]['checks']), 18)
+                          ('0.10.4', False), ('0.10.4', True), ('0.10.8', False), ('0.10.8', True),
+                          ('0.10.11', False), ('0.10.11', True)])
+        self.assertEqual(len(report.call_args.args[1]['checks']), 20)
         workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/package-release.yml').read_text()
         self.assertIn('tests/verify_marketplace_previous.py --wheel candidate/*.whl --sdist candidate/*.tar.gz', workflow)
 
@@ -106,6 +112,64 @@ class MarketplacePreviousTests(unittest.TestCase):
         latest = [call for call in verify.call_args_list if call.kwargs['source_version'] == '0.10.4']
         self.assertEqual(len(latest), 2)
         self.assertTrue(all(call.kwargs['previous'] == Path('frozen.whl') for call in latest))
+
+    def test_local_01011_public_fixture_flag_is_forwarded_for_both_artifacts(self):
+        with (patch('sys.argv', ['probe', '--wheel', 'candidate.whl', '--sdist', 'candidate.tar.gz',
+                                 '--previous-01011-wheel', 'frozen-01011.whl', '--report', 'report.json']),
+              patch.object(previous, 'verify', return_value={'ok': True}) as verify,
+              patch.object(previous, 'write_report')):
+            previous.main()
+        latest = [call for call in verify.call_args_list if call.kwargs['source_version'] == '0.10.11']
+        self.assertEqual([call.kwargs['sdist'] is not None for call in latest], [False, True])
+        self.assertTrue(all(call.kwargs['previous'] == Path('frozen-01011.whl') for call in latest))
+        others = [call for call in verify.call_args_list if call.kwargs['source_version'] != '0.10.11']
+        self.assertTrue(others and all(call.kwargs['previous'] is None for call in others))
+
+    def test_01011_dispatch_uses_add_host_journey_and_actual_legacy_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            wheel = Path(temporary) / 'candidate.whl'
+            wheel.write_bytes(b'candidate')
+            sdist = Path(temporary) / 'candidate.tar.gz'
+            sdist.write_bytes(b'candidate source')
+            source = Path('source-01011.whl')
+            supplied = Path('frozen-01011.whl')
+            runtime = {'runtime_python': 'private-python', 'version': '0.11.0',
+                       'verified_product_files': 42}
+            with (patch.object(previous, 'candidate_runtime', return_value=runtime) as candidate,
+                  patch.object(previous, 'install_previous', return_value=('old-product', 'old-cli')) as old,
+                  patch.object(previous, 'previous_wheel', return_value=source) as public,
+                  patch.object(previous, 'verify_add_host_upgrade', return_value=['add-host']) as add_host,
+                  patch.object(previous, 'verify_session_upgrade') as session,
+                  patch.object(previous, 'verify_feature_upgrade') as feature,
+                  patch.object(previous, 'verify_debug_upgrade') as debug,
+                  patch.object(previous, 'verify_debug_legacy', return_value={'ok': True}) as legacy):
+                report = previous.verify(plugin=Path('plugin'), wheel=wheel, previous=supplied,
+                                         source_version='0.10.11', sdist=sdist)
+            self.assertEqual(candidate.call_args.args[:2], (Path('plugin'), wheel))
+            self.assertEqual(candidate.call_args.kwargs, {'sdist': sdist})
+            self.assertEqual(old.call_args.args[0], 'private-python')
+            self.assertEqual(old.call_args.kwargs, {'version': '0.10.11', 'supplied': supplied})
+            self.assertEqual(public.call_args.args[1], supplied)
+            self.assertEqual(public.call_args.kwargs, {'version': '0.10.11'})
+            self.assertEqual(add_host.call_args.args[:3], ('private-python', 'old-product', 'old-cli'))
+            self.assertEqual(add_host.call_args.kwargs, {'source_version': '0.10.11'})
+            # The frozen public source and the candidate wheel stay distinct.
+            self.assertEqual(legacy.call_args.args[0], 'private-python')
+            self.assertEqual(legacy.call_args.args[1], source)
+            self.assertEqual(legacy.call_args.args[2], wheel)
+            self.assertEqual(legacy.call_args.args[5], '0.11.0')
+            self.assertEqual(legacy.call_args.kwargs, {'source_version': '0.10.11'})
+            self.assertEqual(report['notebooks'], ['add-host'])
+            self.assertEqual(report['legacy'], {'ok': True})
+            self.assertEqual(report['candidate_artifact'], 'sdist')
+            self.assertEqual(report['verified_product_files'], 42)
+            self.assertEqual(report['source_sha256'],
+                             '9a507904e2ad14246968535b82b47df614342807f5e6b955a78f2dcf246ffcd9')
+            self.assertEqual(report['candidate_artifact_sha256'], hashlib.sha256(b'candidate source').hexdigest())
+            self.assertEqual(report['candidate_wheel_sha256'], hashlib.sha256(b'candidate').hexdigest())
+            session.assert_not_called()
+            feature.assert_not_called()
+            debug.assert_not_called()
 
     def test_0102_dispatch_uses_session_procedure_and_actual_legacy_source(self):
         with tempfile.TemporaryDirectory() as temporary:

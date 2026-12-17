@@ -79,10 +79,11 @@ unchanged. Existing legacy books and original-layout notebooks retain their
 refuses host/plugin layouts before writing and is not an adoption tool. New and
 existing legacy books remain standalone, and existing notebooks keep their
 installed routing. Existing Codex notebooks can add Claude Code with the
-unreleased [`notebook add-host` command](upgrading-projects.md#adding-claude-code-to-an-existing-notebook-unreleased);
+0.11.0 candidate (unpublished) [`notebook add-host` command](upgrading-projects.md#adding-claude-code-to-an-existing-notebook-0110-candidate);
 a legacy host port, switching project skills to plugin skills, macOS, MCP and
-public-directory submission remain deferred. Full Windows/Linux automated package
-qualification and public installations passed. Native GUI discovery,
+public-directory submission remain deferred. For the published 0.10.x releases,
+full Windows/Linux automated package qualification and public installations
+passed; the 0.11.0 candidate has not been qualified. Native GUI discovery,
 authenticated conversations and specialist interaction remain unverified;
 structural/install checks do not establish these behaviors.
 

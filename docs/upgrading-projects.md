@@ -847,10 +847,11 @@ replacements; preserve them and rerun preview to finish remaining changes.
 Inspect any partially written conflicting file rather than removing ownership
 checks. Do not claim a partial installation is ready.
 
-## Adding Claude Code to an existing notebook (unreleased)
+## Adding Claude Code to an existing notebook (0.11.0 candidate)
 
-Status: unreleased. This command is in source after 0.10.3 and is available from
-the next published package version; the published 0.10.3 does not include it.
+Status: 0.11.0 candidate (unpublished). The command is in source after the
+published 0.10.11 and is installable only once 0.11.0 is published; 0.10.11 and
+earlier do not include it.
 
 It lets an existing Codex notebook also work in Claude Code. Supported starting
 layouts are original Codex notebooks (no `.novel-notebook/integration.json`) and
@@ -893,8 +894,9 @@ Application is refused before writing for an existing different `CLAUDE.md` or
 Claude novel skill/agent, invalid markers, symlinks, junctions or hard links,
 nested paths, a workflow with unrecognized custom host rendering, unparseable
 role files, a missing `.agents/skills/novel-outline` that `CLAUDE.md` would
-link to, or an original-layout book whose focused `notebook update` still has
-pending changes. A stale preview (changed HEAD or files) must be re-previewed.
+link to, or an original-layout book with pending notebook update work on
+skills or workflows (an `AGENTS.md`-only routing/section append does not
+block). A stale preview (changed HEAD or files) must be re-previewed.
 If apply is interrupted it reports what was written (exit code 5); take a fresh
 preview and apply it to finish. The marker changes only at the end, so a partial
 result is not a converted book.
@@ -911,7 +913,8 @@ Limits:
 
 - After conversion the book carries a `both` marker, so the older focused
   `notebook update` refuses it. Add-host therefore refuses an original-layout
-  book while that update has pending changes: run
+  book while that update has pending work on skills or workflows (an
+  `AGENTS.md`-only routing/section append does not block): run
   `novel-creator notebook update --path <notebook path>`, review and apply it,
   checkpoint, then preview add-host again.
 - `debug setup`, side-character retrofit and issue setup read the marker.
