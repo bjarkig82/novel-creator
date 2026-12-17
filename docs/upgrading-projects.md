@@ -847,11 +847,13 @@ replacements; preserve them and rerun preview to finish remaining changes.
 Inspect any partially written conflicting file rather than removing ownership
 checks. Do not claim a partial installation is ready.
 
-## Adding Claude Code to an existing notebook (0.11.0 candidate)
+<a id="adding-claude-code-to-an-existing-notebook-0110-candidate"></a>
 
-Status: 0.11.0 candidate (unpublished). The command is in source after the
-published 0.10.11 and is installable only once 0.11.0 is published; 0.10.11 and
-earlier do not include it.
+## Adding Claude Code to an existing notebook
+
+Install Novel Creator 0.11.0 or later in a Python environment outside the book:
+`python -m pip install --upgrade novel-creator==0.11.0`. Version 0.10.11 and
+earlier do not include this command.
 
 It lets an existing Codex notebook also work in Claude Code. Supported starting
 layouts are original Codex notebooks (no `.novel-notebook/integration.json`) and
