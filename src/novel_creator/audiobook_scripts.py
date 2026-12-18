@@ -1,6 +1,6 @@
 """Validate saved audiobook scripts and explicitly mark chapters ready."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -354,20 +354,54 @@ def _boundary(text, offset):
     return offset in (0, len(text)) or text[offset - 1].isspace() or text[offset].isspace()
 
 
-def _require_coverage(passages, expected):
+def _covered_passage_spans(passages, expected):
     offset = 0
     for passage in passages:
         while offset < len(expected) and expected[offset].isspace():
             offset += 1
         if not expected.startswith(passage.text, offset):
             break
+        start = offset
         offset += len(passage.text)
         if not _boundary(expected, offset):
             raise ToolError(2, 'Passages must cover whole words and their attached punctuation.')
+        yield start, offset
     else:
         if passages and not expected[offset:].strip():
             return
     raise ToolError(2, 'The audiobook passages must cover the prepared source exactly once and in order.')
+
+
+def _require_coverage(passages, expected):
+    for _ in _covered_passage_spans(passages, expected):
+        pass
+
+
+def omit_scene_headings(script, prepared, headings):
+    """Remove exact source ranges from an already validated chapter for rendering."""
+    if not headings:
+        return script
+    passages = []
+    index = 0
+    spans = _covered_passage_spans(script.passages, prepared)
+    for passage, (start, end) in zip(script.passages, spans, strict=True):
+        retained = []
+        cursor = start
+        while index < len(headings):
+            first, last = headings[index]
+            if first >= end:
+                break
+            if last > cursor:
+                retained.append(prepared[cursor:max(first, cursor)])
+                cursor = min(last, end)
+            if last > end:
+                break  # The next passage may also contain part of this heading.
+            index += 1
+        retained.append(prepared[cursor:end])
+        text = ''.join(retained).strip()
+        if text:
+            passages.append(replace(passage, text=text))
+    return replace(script, passages=tuple(passages))
 
 
 def _validated(root, path, source, prepared, raw_text, *, sample=False):

@@ -148,6 +148,11 @@ def _is_metadata_fence(token):
 
 def prepare_text(markdown: str) -> str:
     """Extract readable chapter text while discarding manuscript markup."""
+    return prepare_chapter(markdown)[0]
+
+
+def prepare_chapter(markdown: str) -> tuple[str, tuple[tuple[int, int], ...]]:
+    """Return prepared text and the offsets of internal scene headings in it."""
     parser = _markdown_parser()
     markdown = markdown.replace("\r\n", "\n").replace("\r", "\n").removeprefix("\ufeff")
     front_matter = _FRONT_MATTER.match(markdown)
@@ -157,10 +162,17 @@ def prepare_text(markdown: str) -> str:
         markdown = markdown[front_matter.end():]
 
     paragraphs = []
+    scene_headings = set()
+    have_title = False
+    is_top_level_heading = False
+    is_scene_heading = False
     previous_type = ""
     heading_before_paragraph = False
     for token in parser.parse(markdown):
-        if token.type == "paragraph_open":
+        if token.type == "heading_open":
+            is_top_level_heading = token.level == 0
+            is_scene_heading = is_top_level_heading and have_title and token.tag != "h1"
+        elif token.type == "paragraph_open":
             heading_before_paragraph = previous_type == "heading_close"
         elif token.type == "inline":
             prose = "".join(_inline_text(child) for child in token.children or ()).strip()
@@ -178,6 +190,10 @@ def prepare_text(markdown: str) -> str:
                         if re.fullmatch(r"status:\s*\x00?(?:draft|revised)\x00?", status.strip(), re.I):
                             prose = body
             if prose:
+                if previous_type == "heading_open" and is_top_level_heading:
+                    have_title = True
+                    if is_scene_heading:
+                        scene_headings.add(len(paragraphs))
                 paragraphs.append(" ".join(line.strip() for line in prose.replace("\0", "").splitlines()))
         elif token.type == "html_block":
             html = _VisibleHTML()
@@ -190,7 +206,14 @@ def prepare_text(markdown: str) -> str:
             if token.content.strip():
                 paragraphs.append(token.content.strip())
         previous_type = token.type
-    return "\n\n".join(paragraphs)
+    ranges = []
+    offset = 0
+    for index, paragraph in enumerate(paragraphs):
+        end = offset + len(paragraph)
+        if index in scene_headings:
+            ranges.append((offset, end))
+        offset = end + 2
+    return "\n\n".join(paragraphs), tuple(ranges)
 
 
 def _chunks(text):
