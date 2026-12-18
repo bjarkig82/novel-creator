@@ -123,14 +123,48 @@ The following command exports `audiobook/chapters/chapter-two.mp3`.
 novel-creator audiobook generate --novel "My Novel" --chapter manuscript/chapters/chapter-two.md
 ```
 
+For a second take, choose a new book-relative MP3 path under `audiobook/`
+with `--output`. Pass exactly one chapter when using this option:
+
+```text
+novel-creator audiobook generate --novel "My Novel" --chapter manuscript/chapters/chapter-two.md --voice cedar --output audiobook/takes/chapter-two-cedar.mp3
+```
+
+An explicit output never replaces an existing take. With no `--output`, a
+successful render still replaces the chapter's default MP3.
+
 Notebook chats use the manuscript index to resolve titles, numbers, and ranges.
 In legacy books, identify the saved chapter paths under `manuscript/`. Each
 completed MP3 reports its source, `script` or `manuscript`. The command checks
 all selected chapters before requesting audio. A draft, stale or invalid script
 stops generation and identifies the affected chapter. Add `--manuscript-only`
 to use the manuscript for the entire selection while you work on a script.
+For a scripted export, add `--omit-scene-headings` to leave internal
+top-level Markdown headings (levels 2–6) out of the MP3. It retains the first
+chapter heading and the remaining text, voices, and delivery cues. Keep the
+headings in the saved script: the command still validates the entire script
+against the manuscript before omitting anything for playback. Every selected
+chapter must have a ready script when using this option.
 If synthesis stops partway through, the result lists the completed files and
 identifies the failed chapter.
+
+### Audition a saved excerpt
+
+To compare voices or delivery without rendering a whole chapter, select a short
+range of source Markdown lines from one saved chapter. Line numbers are one-based
+and inclusive, counting headings and blank lines. Choose complete paragraphs
+when possible. Only the selected lines are prepared and sent to OpenAI for
+narration; separate delivery notes are also sent if set.
+
+```text
+novel-creator audiobook audition --novel BOOK --chapter manuscript/chapters/example.md --start-line 12 --end-line 16 --voice cedar --direction "Read with quiet curiosity."
+```
+
+Each audition uses one narrator voice and creates a distinct MP3 under
+`audiobook/auditions/`; it does not replace a chapter MP3 or change the
+manuscript, cast, or project settings. It reads the manuscript directly, so no
+chapter script needs to be prepared or marked ready. To compare another voice,
+rerun the command with the same line numbers and a different `--voice`.
 
 ### Casting and editable scripts
 
@@ -203,7 +237,7 @@ both settings as book defaults. The skill uses a dedicated command that keeps
 credentials and unrelated settings out of the chat.
 
 For an active format-1 notebook with a retained legacy directory, add
-`--format novel-notebook` to audiobook setup, script commands, generation and configuration.
+`--format novel-notebook` to audiobook setup, script commands, generation, auditions and configuration.
 The command checks notebook metadata and uses the selected notebook in place.
 
 ## Optional session debugging

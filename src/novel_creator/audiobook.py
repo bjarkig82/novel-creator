@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from functools import partial
 import os
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 import stat
 import unicodedata
 import uuid
@@ -71,13 +71,30 @@ def _output_path(root, relative):
     return path
 
 
-def _select_chapters(root, references):
+def _take_path(relative):
+    path = PurePosixPath(relative)
+    if (len(path.parts) < 2 or path.parts[0] != 'audiobook' or path.as_posix() != relative
+            or path.suffix.lower() != '.mp3' or any(char in '<>:"\\|?*' for char in relative)
+            or any(ord(char) < 32 or ord(char) == 127 for char in relative)
+            or any(part in ('.', '..') or part.endswith((' ', '.'))
+                   or PureWindowsPath(part).is_reserved() for part in path.parts)):
+        raise ToolError(2, '--output requires a book-relative MP3 path under audiobook/.')
+    return path
+
+
+def _select_chapters(root, references, *, output=None):
+    if output is not None:
+        references = tuple(references)
+        if len(references) != 1:
+            raise ToolError(2, '--output requires exactly one selected chapter.')
+        take = _take_path(output)
     chapters = []
     seen = set()
     directories = set()
     for reference in references:
         source = _chapter_path(reference)
-        destination = PurePosixPath('audiobook', *source.parts[1:]).with_suffix('.mp3')
+        destination = (take if output is not None else
+                       PurePosixPath('audiobook', *source.parts[1:]).with_suffix('.mp3'))
         normalized = PurePosixPath(unicodedata.normalize('NFC', destination.as_posix()).casefold())
         if normalized in seen or normalized in directories or seen.intersection(normalized.parents):
             raise ToolError(2, 'Select each chapter once and use chapter paths with separate MP3 destinations.')
@@ -86,7 +103,9 @@ def _select_chapters(root, references):
         temporary = destination.with_name(f'.novel-audio-{uuid.uuid4().hex}.tmp').as_posix()
         try:
             markdown = _read_utf8(root / reference, 'The selected chapter')
-            _output_path(root, destination.as_posix())
+            target = _output_path(root, destination.as_posix())
+            if output is not None and target.exists():
+                raise ToolError(2, '--output must name a new file; choose a different path for this take.')
             _output_path(root, temporary)
         except ToolError as error:
             error.affected_refs = [reference]
@@ -119,7 +138,7 @@ def _resolve_passages(script, config, voice, direction):
     return tuple(passages)
 
 
-def _publish_mp3(root, chapter, render):
+def _publish_mp3(root, chapter, render, *, keep_existing=False):
     path = _output_path(root, chapter.destination)
     temporary = _output_path(root, chapter.temporary)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,20 +152,31 @@ def _publish_mp3(root, chapter, render):
                 raise ToolError(5, 'OpenAI returned no narration audio.')
             os.fsync(stream.fileno())
         _output_path(root, chapter.destination)
-        os.replace(temporary, path)
+        if keep_existing:
+            # Publish the finished file only if its name is still free. Checking
+            # before os.replace would let a concurrent render lose its take.
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise ToolError(2, '--output already exists; no earlier take was replaced.') from None
+        else:
+            os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
     return str(path)
 
 
-def generate(novel, references, *, book_format=None, voice=None, direction=None, manuscript_only=False):
+def generate(novel, references, *, book_format=None, voice=None, direction=None,
+             manuscript_only=False, output=None, omit_scene_headings=False):
+    if omit_scene_headings and manuscript_only:
+        raise ToolError(2, '--omit-scene-headings requires ready audiobook scripts, not --manuscript-only.')
     root = audiobook_project.book_root(novel, book_format)
-    chapters = _select_chapters(root, references)
+    chapters = _select_chapters(root, references, output=output)
     config = _read_config(root)
     key = project_config.openai_api_key(config)
     prepared = []
     for chapter in chapters:
-        text = audiobook_audio.prepare_text(chapter.markdown)
+        text, scene_headings = audiobook_audio.prepare_chapter(chapter.markdown)
         if not text.strip():
             raise ToolError(2, 'The selected chapter has no readable text to narrate.',
                             affected_refs=[chapter.source])
@@ -156,6 +186,13 @@ def generate(novel, references, *, book_format=None, voice=None, direction=None,
             raise ToolError(error.code, f'{chapter.source} — {error} '
                             'Use --manuscript-only to narrate directly from the manuscript.',
                             affected_refs=[chapter.source]) from None
+        if omit_scene_headings:
+            if script is None:
+                raise ToolError(2, '--omit-scene-headings requires a ready audiobook script for each chapter.',
+                                affected_refs=[chapter.source])
+            script = audiobook_scripts.omit_scene_headings(script, text, scene_headings)
+            for position, passage in enumerate(script.passages, 1):
+                audiobook_audio.validate_script_passage(passage.text, position)
         if script is None:
             chapter_voice, chapter_direction = audiobook_settings.resolve(config, voice, direction)
             render = partial(audiobook_audio.write_mp3, key, text, voice=chapter_voice, direction=chapter_direction)
@@ -171,7 +208,7 @@ def generate(novel, references, *, book_format=None, voice=None, direction=None,
     for chapter, render, source in prepared:
         details = {'files': files, 'failed_chapter': chapter.source, 'ai_generated': True}
         try:
-            path = _publish_mp3(root, chapter, render)
+            path = _publish_mp3(root, chapter, render, keep_existing=output is not None)
         except ToolError as error:
             raise ToolError(error.code, str(error), affected_refs=[chapter.source], data=details) from None
         except KeyboardInterrupt:
@@ -182,3 +219,45 @@ def generate(novel, references, *, book_format=None, voice=None, direction=None,
                             affected_refs=[chapter.source], data=details) from None
         files.append({'chapter': chapter.source, 'path': path, 'source': source})
     return {'files': files, 'ai_generated': True}
+
+
+def audition(novel, reference, start_line, end_line, *, book_format=None, voice=None, direction=None):
+    """Narrate an explicit Markdown source range without preparing a chapter script."""
+    root = audiobook_project.book_root(novel, book_format)
+    source = _chapter_path(reference)
+    try:
+        markdown = _read_utf8(root / reference, 'The selected chapter')
+        normalized = markdown.replace('\r\n', '\n').replace('\r', '\n')
+        lines = normalized.removesuffix('\n').split('\n')
+        if not 1 <= start_line <= end_line <= len(lines):
+            raise ToolError(2, 'Select an inclusive line range within the saved chapter.')
+        excerpt = '\n'.join(lines[start_line - 1:end_line])
+        text = audiobook_audio.prepare_text(excerpt)
+        if not text.strip():
+            raise ToolError(2, 'The selected lines have no readable text to narrate.')
+
+        output_dir = PurePosixPath('audiobook', 'auditions')
+        filename = f'{source.stem[:42]}-lines-{start_line}-{end_line}-{uuid.uuid4().hex}.mp3'
+        destination = (output_dir / filename).as_posix()
+        temporary = (output_dir / f'.novel-audio-{uuid.uuid4().hex}.tmp').as_posix()
+        _output_path(root, destination)
+        _output_path(root, temporary)
+
+        config = _read_config(root)
+        key = project_config.openai_api_key(config)
+        narrator_voice, narrator_direction = audiobook_settings.resolve(config, voice, direction)
+        render = partial(audiobook_audio.write_mp3, key, text, voice=narrator_voice,
+                         direction=narrator_direction)
+        audiobook_audio.require_audio_dependencies()
+        path = _publish_mp3(root, Chapter(reference, destination, temporary, excerpt), render)
+    except ToolError as error:
+        error.affected_refs = [reference]
+        raise
+    except KeyboardInterrupt:
+        raise ToolError(5, 'Audiobook audition was interrupted.', affected_refs=[reference]) from None
+    except OSError:
+        raise ToolError(5, 'Could not write the audition MP3. Check the output path and permissions.',
+                        affected_refs=[reference]) from None
+
+    return {'files': [{'chapter': reference, 'path': path, 'source': 'manuscript',
+                       'start_line': start_line, 'end_line': end_line}], 'ai_generated': True}

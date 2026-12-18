@@ -41,8 +41,8 @@ class AudiobookCLI(unittest.TestCase):
     def write_audio(key, text, stream, **settings):
         stream.write(('Audio for ' + text).encode('utf-8'))
 
-    def run_cli(self, *paths, flags=(), json_output=True):
-        args = ['audiobook', 'generate', '--novel', str(self.root), *flags]
+    def run_cli(self, *paths, flags=(), json_output=True, action='generate'):
+        args = ['audiobook', action, '--novel', str(self.root), *flags]
         if json_output:
             args.append('--json')
         for path in paths:
@@ -54,6 +54,47 @@ class AudiobookCLI(unittest.TestCase):
         self.assertNotIn('sk-wrong-environment-key', output)
         result = json.loads(stdout.getvalue()) if json_output else stdout.getvalue()
         return code, result, stderr.getvalue()
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
+    def test_audition_uses_only_selected_saved_lines_and_keeps_separate_audio(self):
+        chapter = self.root / FIRST
+        saved = b'# One\r\n\r\nNever include this.\r\n\r\nListen to *this*.\r\nThen this.\r\n\r\nNot this either.\r\n'
+        chapter.write_bytes(saved)
+        preview = self.root / 'audiobook/chapters/chapter-one.mp3'
+        preview.parent.mkdir(parents=True)
+        preview.write_bytes(b'full chapter')
+        head = git(self.root, 'rev-parse', 'HEAD')
+        takes = []
+        for voice in ('cedar', 'sage'):
+            code, result, _ = self.run_cli(
+                FIRST, action='audition',
+                flags=('--start-line', '5', '--end-line', '6', '--voice', voice,
+                       '--direction', 'Read softly.'),
+            )
+            self.assertEqual(code, 0, result)
+            file, = result['data']['files']
+            path = Path(file['path'])
+            self.assertTrue(path.is_relative_to(self.root / 'audiobook/auditions'))
+            self.assertEqual((file['chapter'], file['start_line'], file['end_line']), (FIRST, 5, 6))
+            self.assertEqual(self.speech.call_args.args[:2], (KEY, 'Listen to this. Then this.'))
+            self.assertEqual(self.speech.call_args.kwargs, {'voice': voice, 'direction': 'Read softly.'})
+            takes.append(path)
+        self.assertNotEqual(*takes)
+        self.assertTrue(all(path.is_file() for path in takes))
+        self.assertEqual(preview.read_bytes(), b'full chapter')
+        self.assertEqual(chapter.read_bytes(), saved)
+        self.assertEqual(git(self.root, 'rev-parse', 'HEAD'), head)
+
+    def test_invalid_audition_bounds_stop_before_any_audio(self):
+        for start, end in (('0', '2'), ('3', '2'), ('1', '4'), ('2', '2')):
+            with self.subTest(start=start, end=end):
+                code, result, _ = self.run_cli(
+                    FIRST, action='audition', flags=('--start-line', start, '--end-line', end),
+                )
+                self.assertNotEqual(code, 0, result)
+                self.assertEqual(result['error']['affected_refs'], [FIRST])
+        self.speech.assert_not_called()
+        self.assertFalse((self.root / 'audiobook').exists())
 
     @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
     def test_reads_working_drafts_and_outputs_only_requested_chapters_in_order(self):
@@ -96,6 +137,72 @@ class AudiobookCLI(unittest.TestCase):
                 self.assertEqual(code, 0, result)
                 self.assertEqual(self.speech.call_args.kwargs, {'voice': voice, 'direction': direction})
                 self.assertEqual(config.read_bytes(), original + settings)
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
+    def test_alternate_takes_keep_both_outputs_and_refuse_reuse(self):
+        default = 'audiobook/chapters/chapter-one.mp3'
+        alternate = 'audiobook/takes/chapter-one-cedar.mp3'
+        code, result, _ = self.run_cli(FIRST)
+        self.assertEqual(code, 0, result)
+        original = (self.root / default).read_bytes()
+        self.speech.side_effect = lambda key, text, stream, **settings: stream.write(b'generated cedar take')
+        code, result, _ = self.run_cli(FIRST, flags=('--output', alternate, '--voice', 'cedar'))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(Path(result['data']['files'][0]['path']), self.root / alternate)
+        self.assertEqual(self.speech.call_args.kwargs['voice'], 'cedar')
+        self.assertEqual((self.root / default).read_bytes(), original)
+        self.assertEqual((self.root / alternate).read_bytes(), b'generated cedar take')
+        self.speech.reset_mock()
+        code, result, _ = self.run_cli(FIRST, flags=('--output', alternate))
+        self.assertNotEqual(code, 0, result)
+        self.speech.assert_not_called()
+
+    def test_alternate_output_rejects_invalid_paths_and_multiple_chapters(self):
+        for output in ('outside.mp3', str(self.root / 'audiobook/take.mp3'),
+                       'audiobook/../escape.mp3', 'audiobook//take.mp3',
+                       'audiobook/take.wav', 'audiobook/CON.mp3',
+                       'audiobook/sub./take.mp3', r'audiobook\take.mp3'):
+            with self.subTest(output=output):
+                code, result, _ = self.run_cli(FIRST, flags=('--output', output))
+                self.assertNotEqual(code, 0, result)
+        code, result, _ = self.run_cli(FIRST, SECOND, flags=('--output', 'audiobook/take.mp3'))
+        self.assertNotEqual(code, 0, result)
+        self.speech.assert_not_called()
+        self.assertFalse((self.root / 'audiobook').exists())
+
+    def test_alternate_output_refuses_redirected_paths(self):
+        output = self.root / 'audiobook'
+        output.mkdir()
+        outside = self.root / 'outside'
+        outside.mkdir()
+        sentinel = outside / 'take.mp3'
+        sentinel.write_bytes(b'keep')
+        try:
+            (output / 'redirect').symlink_to(outside, target_is_directory=True)
+            (output / 'take.mp3').symlink_to(sentinel)
+        except OSError as error:
+            self.skipTest(f'Cannot create test symlinks: {error}')
+        for relative in ('audiobook/redirect/take.mp3', 'audiobook/take.mp3'):
+            with self.subTest(relative=relative):
+                code, result, _ = self.run_cli(FIRST, flags=('--output', relative))
+                self.assertNotEqual(code, 0, result)
+        self.assertEqual(sentinel.read_bytes(), b'keep')
+        self.speech.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
+    def test_alternate_output_does_not_replace_a_take_created_during_render(self):
+        take = 'audiobook/takes/race.mp3'
+        target = self.root / take
+
+        def other_take_wins(key, narration, stream, **settings):
+            target.write_bytes(b'first take')
+            self.write_audio(key, narration, stream, **settings)
+
+        self.speech.side_effect = other_take_wins
+        code, result, _ = self.run_cli(FIRST, flags=('--output', take))
+        self.assertNotEqual(code, 0, result)
+        self.assertEqual(target.read_bytes(), b'first take')
+        self.assertEqual(list(target.parent.iterdir()), [target])
 
     def test_unknown_voice_or_ambiguous_config_fails_privately_before_narration(self):
         config = self.root / '.novel'
@@ -299,6 +406,63 @@ class AudiobookCLI(unittest.TestCase):
         self.assertEqual(render.call_args.args[0], KEY)
         self.assertEqual(render.call_args.args[1][0].text, source['prepared_text'])
         self.assertEqual(self.speech.call_args.args[:2], (KEY, 'Tvö\n\nÞóra beið.'))
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
+    def test_omits_only_internal_headings_after_validating_ready_script(self):
+        (self.root / FIRST).write_text(
+            '# One\n\nBefore breakfast.\n\n## At the gate\n\n'
+            'At the gate\n\n### Long Farewell\n\n"Goodbye," Iris said.\n', encoding='utf-8')
+        source = self.prepare_script_fixture(roles={
+            'narrator': {'name': 'Narrator'},
+            'iris': {'name': 'Iris', 'voice': 'coral'},
+        })
+        narrator = {'role_id': 'narrator', 'attribution': 'confirmed'}
+        iris = {'role_id': 'iris', 'attribution': 'confirmed', 'cue': 'Softly.'}
+        passages = [(narrator, 'One\n\nBefore breakfast.'),
+                    (narrator, 'At the gate\n\nAt the gate'),
+                    (narrator, 'Long'), (narrator, 'Farewell'),
+                    (iris, '"Goodbye,"'), (narrator, 'Iris said.')]
+        script = self.save_script_fixture(source, status='ready', passages=passages)
+        script_before = script.read_bytes()
+        with patch('novel_creator.audiobook_audio.write_script_mp3',
+                   side_effect=lambda key, parts, stream: stream.write(b'Audio')) as render:
+            code, result, _ = self.run_cli(FIRST)
+            self.assertEqual(code, 0, result)
+            self.assertEqual([part.text for part in render.call_args.args[1]],
+                             [spoken for _, spoken in passages])
+            default_take = Path(result['data']['files'][0]['path'])
+            alternate = 'audiobook/takes/without-scene-headings.mp3'
+            code, result, _ = self.run_cli(FIRST, flags=('--omit-scene-headings', '--output', alternate))
+            self.assertEqual(code, 0, result)
+            self.assertEqual(Path(result['data']['files'][0]['path']), self.root / alternate)
+            self.assertEqual((self.root / alternate).read_bytes(), b'Audio')
+            self.assertEqual(default_take.read_bytes(), b'Audio')
+            actual = [(part.text, part.voice, part.direction) for part in render.call_args.args[1]]
+            self.assertEqual(actual, [('One\n\nBefore breakfast.', 'marin', None),
+                                      ('At the gate', 'marin', None),
+                                      ('"Goodbye,"', 'coral', 'Softly.'),
+                                      ('Iris said.', 'marin', None)])
+            self.assertEqual(script.read_bytes(), script_before)
+
+            render.reset_mock()
+            for invalid in (passages[:2] + passages[4:], [*passages[:-1], (narrator, 'Iris whispered.')]):
+                self.save_script_fixture(source, status='ready', passages=invalid)
+                code, result, error = self.run_cli(FIRST, flags=('--omit-scene-headings',))
+                self.assertNotEqual(code, 0, result)
+                self.assertIn('cover the prepared source exactly once and in order', error)
+            render.assert_not_called()
+        self.speech.assert_not_called()
+
+    @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
+    def test_omit_scene_headings_requires_script_for_every_selected_chapter(self):
+        self.save_script_fixture(self.prepare_script_fixture(), status='ready')
+        with patch('novel_creator.audiobook_audio.write_script_mp3') as render:
+            code, result, error = self.run_cli(FIRST, SECOND, flags=('--omit-scene-headings',))
+            self.assertNotEqual(code, 0, result)
+            self.assertIn('ready audiobook script', error)
+            self.assertEqual(result['error']['affected_refs'], [SECOND])
+            render.assert_not_called()
+        self.speech.assert_not_called()
 
     @unittest.skipUnless(importlib.util.find_spec('markdown_it'), 'requires the Markdown parser')
     def test_generate_reports_source_without_changing_plain_paths(self):

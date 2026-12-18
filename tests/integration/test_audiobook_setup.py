@@ -528,6 +528,31 @@ class AudiobookSetup(unittest.TestCase):
         self.assertEqual(cli('setup', *selected)[0], 3)
         self.assertEqual(archive.read_bytes(), b'Retained legacy history')
 
+    def test_notebook_audition_reads_only_the_excerpt_without_a_script(self):
+        initialize_notebook(self.root)
+        chapter = 'manuscript/chapters/crossing.md'
+        (self.root / chapter).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / chapter).write_text('# Crossing\n\nA boat arrived.\n\nIt left again.', encoding='utf-8')
+        key = b'OPENAI_API_KEY=sk-synthetic\nAUDIOBOOK_VOICE=sage\n'
+        (self.root / '.novel').write_bytes(key)
+
+        def synthesize(api_key, text, stream, **kwargs):
+            stream.write(b'offline audio')
+
+        command = ['audiobook', 'audition', '--novel', str(self.root), '--format', 'novel-notebook',
+                   '--chapter', chapter, '--start-line', '3', '--end-line', '3', '--json']
+        with (patch('novel_creator.audiobook_audio.require_audio_dependencies'),
+              patch('novel_creator.audiobook_audio.write_mp3', side_effect=synthesize) as speech,
+              contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO())):
+            code = main(command)
+        self.assertEqual(code, 0, output.getvalue())
+        speech.assert_called_once()
+        self.assertEqual(speech.call_args.args[:2], ('sk-synthetic', 'A boat arrived.'))
+        self.assertEqual(speech.call_args.kwargs['voice'], 'sage')
+        result, = json.loads(output.getvalue())['data']['files']
+        self.assertEqual(Path(result['path']).read_bytes(), b'offline audio')
+        self.assertEqual((self.root / '.novel').read_bytes(), key)
+
     def test_generation_rejects_unverified_opening_without_replacing_mp3(self):
         from tests.unit.test_audiobook_audio import RealtimeConnection, extras_available
         if not extras_available:
