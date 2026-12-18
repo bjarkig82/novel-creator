@@ -4,6 +4,7 @@ Read the notes for each version to understand its changes, compatibility and
 upgrade considerations. Candidate notes describe planned changes and do not
 establish that the package is available on PyPI.
 
+- [0.12.0](0.12.0.md) — **unpublished candidate**. More control over scripted exports, auditions, and alternate takes.
 - [0.11.0](0.11.0.md) — **published 2026-12-17**. Add Claude Code to an existing Codex notebook with `notebook add-host`.
 - [0.10.11](0.10.11.md) — **published 2026-12-14**. Editable audiobook scripts, consistent casting, and automatic script selection for MP3 generation.
 - [0.10.10](0.10.10.md) — **published 2026-12-10**. More natural chapter MP3 endings and verified chapter narration openings.

@@ -102,6 +102,7 @@ attachments to share. [Session review guide](https://github.com/bjarkig82/novel-
 
 ## Releases
 
+- [0.12.0 candidate notes](docs/releases/0.12.0.md) (not yet published)
 - [Novel Creator 0.11.0 on PyPI](https://pypi.org/project/novel-creator/0.11.0/)
 - [0.11.0 release notes and compatibility](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/0.11.0.md)
 - [Release history](https://github.com/bjarkig82/novel-creator/blob/main/docs/releases/README.md)
